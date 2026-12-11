@@ -420,7 +420,7 @@ export function QuotaModule({
       </div>
 
       {/* Footer status bar */}
-      <div className="flex items-center justify-between border-t border-[#e2e8f0] dark:border-[#232938] bg-[#ffffff] dark:bg-[#141923] px-3.5 py-2 text-[10.5px] text-slate-500 dark:text-slate-400">
+      <div className="relative flex items-center justify-between border-t border-[#e2e8f0] dark:border-[#232938] bg-[#ffffff] dark:bg-[#141923] px-3.5 py-2 text-[10.5px] text-slate-500 dark:text-slate-400">
         <div className="flex items-center gap-1.5">
           <span
             className={`inline-block h-1.5 w-1.5 rounded-full ${
@@ -441,13 +441,27 @@ export function QuotaModule({
         </div>
 
         <div className="flex items-center gap-2 text-slate-400 dark:text-slate-500">
-          <span>
-            {quotaState.isSystemLocked && settings.pauseWhenLocked
-              ? '锁屏已暂停'
-              : settings.refreshMode === 'auto'
-                ? `自动 · ${settings.refreshIntervalMinutes}分钟`
-                : '纯手动'}
-          </span>
+          <div className="group relative inline-flex items-center">
+            <span className="cursor-default">
+              {quotaState.isSystemLocked && settings.pauseWhenLocked
+                ? '锁屏已暂停'
+                : settings.refreshMode === 'auto'
+                  ? `自动 · ${settings.refreshIntervalMinutes}分钟`
+                  : '纯手动'}
+            </span>
+            {quotaState.nextAutoRefreshAt &&
+              settings.refreshMode === 'auto' &&
+              !(quotaState.isSystemLocked && settings.pauseWhenLocked) && (
+                <div className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 whitespace-nowrap rounded-lg border border-[#cbd5e1] dark:border-[#334155] bg-[#ffffff] dark:bg-[#1e2536] px-2.5 py-1 font-mono text-[10.5px] tabular-nums text-slate-700 dark:text-slate-100 shadow-md opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                  {(() => {
+                    const sec = Math.max(0, Math.ceil((quotaState.nextAutoRefreshAt - nowMs) / 1000))
+                    const m = Math.floor(sec / 60)
+                    const s = String(sec % 60).padStart(2, '0')
+                    return sec > 0 ? `距下次自动刷新 ${m}:${s}` : '即将自动刷新...'
+                  })()}
+                </div>
+              )}
+          </div>
           <span>·</span>
           <span>{settings.floatingMode ? '悬浮窗' : '托盘弹窗'}</span>
         </div>

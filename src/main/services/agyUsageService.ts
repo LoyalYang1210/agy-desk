@@ -7,6 +7,8 @@ import { parseAgyUsageOutput } from '../../shared/usageParser'
 
 type QuotaListener = (state: QuotaState) => void
 
+export type AgyUsageExecutor = (executablePath: string) => Promise<string>
+
 const MANUAL_COOLDOWN_MS = 5000
 const COMMAND_TIMEOUT_MS = 15000
 
@@ -61,7 +63,7 @@ export function detectAgyExecutable(customPath?: string): { found: boolean; path
   return { found: false, path: null }
 }
 
-function execAgyUsage(executablePath: string): Promise<string> {
+function defaultExecAgyUsage(executablePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       executablePath,
@@ -82,7 +84,11 @@ function execAgyUsage(executablePath: string): Promise<string> {
             return
           }
           const detail = (stderr || stdout || error.message || '').trim()
-          reject(new Error(detail ? `agy 执行失败: ${detail.slice(0, 180)}` : 'agy usage --json 执行失败'))
+          reject(
+            new Error(
+              detail ? `agy 执行失败: ${detail.slice(0, 180)}` : 'agy usage --json 执行失败'
+            )
+          )
           return
         }
         resolve(stdout)
@@ -103,13 +109,16 @@ export class AgyUsageService {
   }
 
   private settings: AppSettings
+  private readonly executor: AgyUsageExecutor
   private timer: NodeJS.Timeout | null = null
   private inFlight: Promise<QuotaState> | null = null
   private lastFetchCompletedAt = 0
+  private started = false
   private readonly listeners = new Set<QuotaListener>()
 
-  constructor(initialSettings: AppSettings) {
+  constructor(initialSettings: AppSettings, executor: AgyUsageExecutor = defaultExecAgyUsage) {
     this.settings = initialSettings
+    this.executor = executor
     const detected = detectAgyExecutable(initialSettings.agyPath)
     this.state.agyExecutablePath = detected.path
   }
@@ -132,23 +141,70 @@ export class AgyUsageService {
     }
   }
 
+  private getIntervalMs(): number {
+    return Math.max(2, this.settings.refreshIntervalMinutes) * 60 * 1000
+  }
+
+  private isAutoRefreshActive(): boolean {
+    if (!this.started) return false
+    if (this.settings.refreshMode !== 'auto') return false
+    if (this.state.isSystemLocked && this.settings.pauseWhenLocked) return false
+    return true
+  }
+
   public applySettings(nextSettings: AppSettings): void {
-    const pathChanged = nextSettings.agyPath !== this.settings.agyPath
+    const prev = this.settings
     this.settings = nextSettings
+
+    const pathChanged = nextSettings.agyPath !== prev.agyPath
     if (pathChanged) {
       this.state.agyExecutablePath = detectAgyExecutable(nextSettings.agyPath).path
     }
-    this.rescheduleTimer()
-    this.emit()
+
+    const refreshConfigChanged =
+      nextSettings.refreshMode !== prev.refreshMode ||
+      nextSettings.refreshIntervalMinutes !== prev.refreshIntervalMinutes ||
+      nextSettings.pauseWhenLocked !== prev.pauseWhenLocked
+
+    if (!refreshConfigChanged) {
+      if (pathChanged) {
+        this.emit()
+      }
+      return
+    }
+
+    // Refresh configuration actually changed: adjust timer cleanly without losing elapsed time
+    if (!this.isAutoRefreshActive()) {
+      this.clearTimer()
+      this.state.nextAutoRefreshAt = null
+      this.emit()
+      return
+    }
+
+    const intervalMs = this.getIntervalMs()
+    const elapsed = this.lastFetchCompletedAt > 0 ? Date.now() - this.lastFetchCompletedAt : 0
+
+    if (this.lastFetchCompletedAt > 0 && elapsed >= intervalMs) {
+      // Already overdue (e.g. switched back from manual after > interval): refresh right away
+      this.clearTimer()
+      this.state.nextAutoRefreshAt = null
+      void this.refresh({ bypassCooldown: true })
+    } else {
+      const remainingMs = this.lastFetchCompletedAt > 0 ? Math.max(1000, intervalMs - elapsed) : intervalMs
+      this.scheduleNextTick(remainingMs)
+      this.emit()
+    }
   }
 
   public start(): void {
+    this.started = true
     void this.refresh({ bypassCooldown: true })
-    this.rescheduleTimer()
   }
 
   public stop(): void {
+    this.started = false
     this.clearTimer()
+    this.state.nextAutoRefreshAt = null
   }
 
   public setSystemLocked(locked: boolean): void {
@@ -161,15 +217,18 @@ export class AgyUsageService {
       return
     }
     if (!locked) {
-      this.rescheduleTimer()
-      // If unlocked after an interval elapsed, do a gentle refresh
-      const intervalMs = Math.max(2, this.settings.refreshIntervalMinutes) * 60 * 1000
-      if (
-        this.settings.refreshMode === 'auto' &&
-        Date.now() - this.lastFetchCompletedAt >= intervalMs
-      ) {
+      if (!this.isAutoRefreshActive()) {
+        this.emit()
+        return
+      }
+      const intervalMs = this.getIntervalMs()
+      const elapsed = this.lastFetchCompletedAt > 0 ? Date.now() - this.lastFetchCompletedAt : 0
+      if (this.lastFetchCompletedAt > 0 && elapsed >= intervalMs) {
         void this.refresh({ bypassCooldown: true })
       } else {
+        const remainingMs =
+          this.lastFetchCompletedAt > 0 ? Math.max(1000, intervalMs - elapsed) : intervalMs
+        this.scheduleNextTick(remainingMs)
         this.emit()
       }
     }
@@ -177,30 +236,29 @@ export class AgyUsageService {
 
   private clearTimer(): void {
     if (this.timer) {
-      clearInterval(this.timer)
+      clearTimeout(this.timer)
       this.timer = null
     }
   }
 
-  private rescheduleTimer(): void {
+  private scheduleNextTick(delayMs?: number): void {
     this.clearTimer()
-    if (this.settings.refreshMode !== 'auto') {
-      this.state.nextAutoRefreshAt = null
-      return
-    }
-    if (this.state.isSystemLocked && this.settings.pauseWhenLocked) {
+    if (!this.isAutoRefreshActive()) {
       this.state.nextAutoRefreshAt = null
       return
     }
 
-    const intervalMs = Math.max(2, this.settings.refreshIntervalMinutes) * 60 * 1000
-    this.state.nextAutoRefreshAt = Date.now() + intervalMs
-    this.timer = setInterval(() => {
-      if (this.state.isSystemLocked && this.settings.pauseWhenLocked) {
+    const waitMs = Math.max(1000, delayMs ?? this.getIntervalMs())
+    this.state.nextAutoRefreshAt = Date.now() + waitMs
+    this.timer = setTimeout(() => {
+      this.timer = null
+      if (!this.isAutoRefreshActive()) {
+        this.state.nextAutoRefreshAt = null
+        this.emit()
         return
       }
       void this.refresh({ bypassCooldown: true })
-    }, intervalMs)
+    }, waitMs)
   }
 
   public async refresh(options?: { bypassCooldown?: boolean }): Promise<QuotaState> {
@@ -217,13 +275,14 @@ export class AgyUsageService {
     this.state.agyExecutablePath = detected.path
     const exeToRun = detected.path || (process.platform === 'win32' ? 'agy.exe' : 'agy')
 
+    this.clearTimer()
     this.state.loading = true
     this.state.error = null
     this.emit()
 
     this.inFlight = (async () => {
       try {
-        const stdout = await execAgyUsage(exeToRun)
+        const stdout = await this.executor(exeToRun)
         const snapshot = parseAgyUsageOutput(stdout, new Date())
         const completedAt = Date.now()
         this.lastFetchCompletedAt = completedAt
@@ -236,14 +295,8 @@ export class AgyUsageService {
         this.state.cooldownUntil = completedAt + MANUAL_COOLDOWN_MS
       } finally {
         this.state.loading = false
-        if (
-          this.settings.refreshMode === 'auto' &&
-          !(this.state.isSystemLocked && this.settings.pauseWhenLocked)
-        ) {
-          const intervalMs = Math.max(2, this.settings.refreshIntervalMinutes) * 60 * 1000
-          this.state.nextAutoRefreshAt = Date.now() + intervalMs
-        }
         this.inFlight = null
+        this.scheduleNextTick(this.getIntervalMs())
         this.emit()
       }
       return this.getState()
