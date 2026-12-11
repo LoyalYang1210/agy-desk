@@ -30,7 +30,8 @@ pnpm pack:win     # 构建并打包 Windows 便携 .exe（输出到 release/）
 * **后续功能需求池与迭代路线**：`docs/ROADMAP.md`
 
 ## 5. AI 协作更新约定
-每次完成实质性功能新增、架构调整或 Bug 修复后，请同步更新：
+* **Git 提交规范**：`docs/` 目录仅保留在本地作为项目记忆，已加入 `.gitignore`，**严禁强制提交到远端 Git 仓库**。
+* 每次完成实质性功能新增、架构调整或 Bug 修复后，请同步更新本地文档：
 1. `docs/CHANGELOG.md`（记录本次变更与验证结果）；
 2. 若涉及新增功能或安全规则变化，更新 `docs/FEATURES_AND_SECURITY.md`；
 3. 若涉及重要技术决策或踩坑方案，追加到 `docs/ARCHITECTURE.md` 的决策记录（ADR）；
