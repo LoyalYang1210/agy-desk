@@ -34,7 +34,9 @@ pnpm pack:win     # 构建并打包 Windows 便携 .exe（输出到 release/）
   * 日常修改代码或微调 UI 时，**不要擅自修改 `package.json` 版本号，也不要主动运行 `electron-builder` 打包 `.exe`**；
   * 改完后仅运行 `pnpm run typecheck` 和 `pnpm test` 验证，由用户在 VS Code 中直接执行 `pnpm dev` 热更新预览效果；
   * **仅在用户明确指令「打包 / 发版」时**，才按用户确认的版本号更新 `package.json`、`docs/CHANGELOG.md` 并执行 `pnpm pack:win`。
-* **Git 提交规范**：`docs/` 目录仅保留在本地作为项目记忆，已加入 `.gitignore`，**严禁强制提交到远端 Git 仓库**。
+* **Git 提交与分支规范**：
+  * **分支策略**：`main` 作为稳定主分支，**日常开发与提交统一在 `dev` 分支进行**，仅在发版或用户明确要求时合并到 `main`；
+  * `docs/` 目录仅保留在本地作为项目记忆，已加入 `.gitignore`，**严禁强制提交到远端 Git 仓库**。
 * 每次完成实质性功能新增、架构调整或 Bug 修复后，请同步更新本地文档：
 1. `docs/CHANGELOG.md`（记录本次变更与验证结果）；
 2. 若涉及新增功能或安全规则变化，更新 `docs/FEATURES_AND_SECURITY.md`；
