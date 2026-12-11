@@ -1,0 +1,32 @@
+appId: com.loyalyang.agydesk
+productName: agy-desk
+directories:
+  buildResources: resources
+  output: release
+files:
+  - out/**/*
+  - resources/**/*
+  - package.json
+extraResources:
+  - from: resources/tray-icon.png
+    to: tray-icon.png
+  - from: resources/icon.ico
+    to: icon.ico
+asar: true
+win:
+  icon: resources/icon.ico
+  signAndEditExecutable: false
+  target:
+    - target: portable
+      arch:
+        - x64
+portable:
+  artifactName: ${productName}-${version}-win-portable.exe
+mac:
+  icon: resources/icon.png
+  target:
+    - dmg
+linux:
+  icon: resources/icon.png
+  target:
+    - AppImage
