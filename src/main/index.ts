@@ -1,4 +1,4 @@
-import { app, powerMonitor } from 'electron'
+import { app, nativeTheme, powerMonitor } from 'electron'
 import { registerIpcHandlers } from './ipc'
 import { AgyUsageService } from './services/agyUsageService'
 import { HotkeyService } from './services/hotkeyService'
@@ -76,6 +76,7 @@ app.whenReady().then(() => {
   powerMonitor.on('unlock-screen', () => usageService?.setSystemLocked(false))
   powerMonitor.on('suspend', () => usageService?.setSystemLocked(true))
   powerMonitor.on('resume', () => usageService?.setSystemLocked(false))
+  nativeTheme.on('updated', () => windowManager?.applyResolvedTheme())
 
   windowManager.createWindow()
   trayService.init()

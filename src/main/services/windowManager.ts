@@ -1,12 +1,14 @@
 import fs from 'fs'
 import path from 'path'
-import { BrowserWindow, app, screen, type Rectangle } from 'electron'
-import type { AppSettings, AppView, QuotaState } from '../../shared/types'
+import { BrowserWindow, app, nativeTheme, screen, type Rectangle } from 'electron'
+import type { AppSettings, AppView, QuotaState, ResolvedTheme } from '../../shared/types'
 
 const COLLAPSED_WIDTH = 344
 const EXPANDED_WIDTH = 376
 const MIN_HEIGHT = 56
 const MAX_HEIGHT = 680
+const DARK_BG = '#0e1117'
+const LIGHT_BG = '#f3f5f9'
 
 export class WindowManager {
   private window: BrowserWindow | null = null
@@ -91,7 +93,26 @@ export class WindowManager {
     return candidates.find((p) => fs.existsSync(p))
   }
 
+  public getResolvedTheme(): ResolvedTheme {
+    return nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  }
+
+  public syncNativeTheme(theme: AppSettings['theme']): void {
+    nativeTheme.themeSource = theme
+    this.applyResolvedTheme()
+  }
+
+  public applyResolvedTheme(): void {
+    const resolved = this.getResolvedTheme()
+    if (this.window && !this.window.isDestroyed()) {
+      this.window.setBackgroundColor(resolved === 'dark' ? DARK_BG : LIGHT_BG)
+      this.window.webContents.send('agy-desk:theme', resolved)
+    }
+  }
+
   public createWindow(): BrowserWindow {
+    nativeTheme.themeSource = this.settings.theme
+    const resolvedTheme = this.getResolvedTheme()
     const width = this.getTargetWidth()
     const initialHeight = this.settings.floatingMode && this.settings.collapsed ? 84 : 380
     const initialPos = this.settings.floatingMode
@@ -110,18 +131,22 @@ export class WindowManager {
       height: initialHeight,
       x: initialPos.x,
       y: initialPos.y,
+      title: '',
       icon: this.resolveWindowIcon(),
       show: false,
       frame: false,
-      transparent: true,
+      transparent: false,
+      thickFrame: false,
+      autoHideMenuBar: true,
       resizable: false,
       maximizable: false,
       minimizable: false,
       fullscreenable: false,
       skipTaskbar: true,
       hasShadow: true,
+      roundedCorners: true,
       alwaysOnTop: this.settings.floatingMode ? this.settings.alwaysOnTop : true,
-      backgroundColor: '#00000000',
+      backgroundColor: resolvedTheme === 'dark' ? DARK_BG : LIGHT_BG,
       webPreferences: {
         preload: path.join(__dirname, '../preload/index.js'),
         contextIsolation: true,
@@ -130,10 +155,10 @@ export class WindowManager {
       }
     })
 
+    win.setMenuBarVisibility(false)
     if (this.settings.floatingMode && this.settings.alwaysOnTop) {
       win.setAlwaysOnTop(true, 'floating')
     }
-    win.setOpacity(this.settings.opacity)
 
     win.on('close', (event) => {
       if (!this.isQuitting) {
@@ -175,19 +200,38 @@ export class WindowManager {
     return win
   }
 
+  private resizeWindow(width: number, height: number): void {
+    if (!this.window || this.window.isDestroyed()) return
+    const [curW, curH] = this.window.getSize()
+    if (curW === width && curH === height) return
+    this.window.setResizable(true)
+    this.window.setSize(width, height, false)
+    this.window.setResizable(false)
+  }
+
   public applySettings(nextSettings: AppSettings): void {
     const prev = this.settings
     this.settings = nextSettings
     if (!this.window || this.window.isDestroyed()) return
 
-    this.window.setOpacity(nextSettings.opacity)
-
     const targetWidth = this.getTargetWidth()
-    const [, currentHeight] = this.window.getSize()
-    this.window.setSize(targetWidth, currentHeight, false)
+    const [curW, currentHeight] = this.window.getSize()
+    if (curW !== targetWidth) {
+      this.resizeWindow(targetWidth, currentHeight)
+    }
+
+    const modeChanged = nextSettings.floatingMode !== prev.floatingMode
+    const pinChanged = nextSettings.alwaysOnTop !== prev.alwaysOnTop
+    const themeChanged = nextSettings.theme !== prev.theme
+
+    if (themeChanged) {
+      this.syncNativeTheme(nextSettings.theme)
+    }
 
     if (nextSettings.floatingMode) {
-      this.window.setAlwaysOnTop(nextSettings.alwaysOnTop, 'floating')
+      if (modeChanged || pinChanged) {
+        this.window.setAlwaysOnTop(nextSettings.alwaysOnTop, 'floating')
+      }
       if (!prev.floatingMode) {
         const pos = nextSettings.windowPosition
           ? this.clampToVisibleDisplay(
@@ -200,13 +244,11 @@ export class WindowManager {
         this.window.setPosition(pos.x, pos.y, false)
         this.window.show()
       }
-    } else {
+    } else if (modeChanged) {
       // Switched to tray popup mode
       this.window.setAlwaysOnTop(true, 'pop-up-menu')
-      if (prev.floatingMode) {
-        const pos = this.getTrayPopupPosition(targetWidth, currentHeight)
-        this.window.setPosition(pos.x, pos.y, false)
-      }
+      const pos = this.getTrayPopupPosition(targetWidth, currentHeight)
+      this.window.setPosition(pos.x, pos.y, false)
     }
 
     this.sendSettings(nextSettings)
@@ -225,7 +267,7 @@ export class WindowManager {
       return
     }
 
-    this.window.setSize(targetWidth, targetHeight, false)
+    this.resizeWindow(targetWidth, targetHeight)
 
     if (!this.settings.floatingMode && this.window.isVisible()) {
       const pos = this.getTrayPopupPosition(targetWidth, targetHeight)
@@ -277,7 +319,7 @@ export class WindowManager {
     if (!this.window || this.window.isDestroyed()) return
     const targetWidth = this.getTargetWidth()
     const [, curH] = this.window.getSize()
-    this.window.setSize(targetWidth, curH, false)
+    this.resizeWindow(targetWidth, curH)
     this.showWindow(trayBounds)
     this.window.webContents.send('agy-desk:navigate', view)
   }

@@ -7,9 +7,17 @@ body,
 #root {
   margin: 0;
   padding: 0;
-  background: transparent;
+  background-color: #f3f5f9;
+  color: #0f172a;
   overflow: hidden;
   user-select: none;
+}
+
+html.dark,
+html.dark body,
+html.dark #root {
+  background-color: #0e1117;
+  color: #f1f5f9;
 }
 
 .drag-region {
@@ -20,7 +28,7 @@ body,
   -webkit-app-region: no-drag;
 }
 
-/* Subtle custom dark scrollbar for settings/long model lists */
+/* Subtle custom scrollbar for both light & dark themes */
 .desk-scroll::-webkit-scrollbar {
   width: 5px;
 }
@@ -30,10 +38,18 @@ body,
 }
 
 .desk-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.22);
+  background: rgba(100, 116, 139, 0.32);
   border-radius: 9999px;
 }
 
 .desk-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.38);
+  background: rgba(100, 116, 139, 0.5);
+}
+
+html.dark .desk-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+}
+
+html.dark .desk-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.42);
 }

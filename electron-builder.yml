@@ -2,7 +2,7 @@ appId: com.loyalyang.agydesk
 productName: agy-desk
 directories:
   buildResources: resources
-  output: release
+  output: release/${version}
 files:
   - out/**/*
   - resources/**/*

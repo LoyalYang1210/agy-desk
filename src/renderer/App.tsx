@@ -1,5 +1,11 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { DEFAULT_SETTINGS, type AppSettings, type AppView, type QuotaState } from '@shared/types'
+import {
+  DEFAULT_SETTINGS,
+  type AppSettings,
+  type AppView,
+  type QuotaState,
+  type ResolvedTheme
+} from '@shared/types'
 import { QuotaModule } from './modules/quota/QuotaModule'
 import { SettingsModule } from './modules/settings/SettingsModule'
 
@@ -13,35 +19,48 @@ const INITIAL_QUOTA_STATE: QuotaState = {
   agyExecutablePath: null
 }
 
+function getInitialResolvedTheme(): ResolvedTheme {
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
 export default function App(): React.ReactElement {
   const [view, setView] = useState<AppView>('quota')
   const [quotaState, setQuotaState] = useState<QuotaState>(INITIAL_QUOTA_STATE)
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(getInitialResolvedTheme)
   const [appInfo, setAppInfo] = useState({ version: '0.1.0', platform: 'win32' })
   const [nowMs, setNowMs] = useState(() => Date.now())
   const containerRef = useRef<HTMLDivElement | null>(null)
+
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('dark', resolvedTheme === 'dark')
+  }, [resolvedTheme])
 
   useEffect(() => {
     let active = true
     Promise.all([
       window.agyDesk.getQuotaState(),
       window.agyDesk.getSettings(),
-      window.agyDesk.getAppInfo()
-    ]).then(([initialQuota, initialSettings, info]) => {
+      window.agyDesk.getAppInfo(),
+      window.agyDesk.getResolvedTheme()
+    ]).then(([initialQuota, initialSettings, info, initialTheme]) => {
       if (!active) return
       setQuotaState(initialQuota)
       setSettings(initialSettings)
       setAppInfo(info)
+      setResolvedTheme(initialTheme)
     })
 
     const unsubQuota = window.agyDesk.onQuotaStateChanged((next) => setQuotaState(next))
     const unsubSettings = window.agyDesk.onSettingsChanged((next) => setSettings(next))
+    const unsubTheme = window.agyDesk.onThemeChanged((next) => setResolvedTheme(next))
     const unsubNav = window.agyDesk.onNavigate((targetView) => setView(targetView))
 
     return () => {
       active = false
       unsubQuota()
       unsubSettings()
+      unsubTheme()
       unsubNav()
     }
   }, [])
@@ -78,11 +97,14 @@ export default function App(): React.ReactElement {
 
   const handleUpdateSettings = (patch: Partial<AppSettings>): void => {
     setSettings((prev) => ({ ...prev, ...patch }))
+    if (patch.theme === 'light' || patch.theme === 'dark') {
+      setResolvedTheme(patch.theme)
+    }
     void window.agyDesk.updateSettings(patch)
   }
 
   return (
-    <div ref={containerRef} className="p-1.5">
+    <div ref={containerRef} className="w-full bg-[#f3f5f9] dark:bg-[#0e1117]">
       {view === 'quota' ? (
         <QuotaModule
           quotaState={quotaState}
@@ -96,6 +118,7 @@ export default function App(): React.ReactElement {
       ) : (
         <SettingsModule
           settings={settings}
+          resolvedTheme={resolvedTheme}
           appVersion={appInfo.version}
           platform={appInfo.platform}
           onUpdateSettings={handleUpdateSettings}

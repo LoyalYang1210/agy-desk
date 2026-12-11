@@ -40,4 +40,5 @@ export function registerIpcHandlers({
     version: app.getVersion(),
     platform: process.platform
   }))
+  ipcMain.handle('agy-desk:get-resolved-theme', () => windowManager.getResolvedTheme())
 }

@@ -21,14 +21,16 @@ export class SettingsService {
       ...raw
     }
 
-    merged.opacity = Math.max(0.75, Math.min(1, Number(merged.opacity) || DEFAULT_SETTINGS.opacity))
-
     const interval = Number(merged.refreshIntervalMinutes)
     const allowedSet = new Set<number>(ALLOWED_REFRESH_INTERVALS)
     merged.refreshIntervalMinutes = allowedSet.has(interval)
       ? interval
       : Math.max(2, Number.isFinite(interval) ? Math.round(interval) : DEFAULT_SETTINGS.refreshIntervalMinutes)
 
+    merged.theme =
+      merged.theme === 'light' || merged.theme === 'dark' || merged.theme === 'system'
+        ? merged.theme
+        : DEFAULT_SETTINGS.theme
     merged.refreshMode = merged.refreshMode === 'manual' ? 'manual' : 'auto'
     merged.floatingMode = Boolean(merged.floatingMode)
     merged.alwaysOnTop = Boolean(merged.alwaysOnTop)

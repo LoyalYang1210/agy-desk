@@ -1,6 +1,8 @@
 export type QuotaSeverity = 'healthy' | 'warning' | 'critical'
 export type RefreshMode = 'auto' | 'manual'
 export type AppView = 'quota' | 'settings'
+export type ThemePreference = 'system' | 'light' | 'dark'
+export type ResolvedTheme = 'light' | 'dark'
 
 export interface RawUsageBucket {
   id: string
@@ -85,10 +87,10 @@ export interface WindowPosition {
 }
 
 export interface AppSettings {
+  theme: ThemePreference
   floatingMode: boolean
   alwaysOnTop: boolean
   collapsed: boolean
-  opacity: number
   refreshMode: RefreshMode
   refreshIntervalMinutes: number
   pauseWhenLocked: boolean
@@ -101,10 +103,10 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'system',
   floatingMode: true,
   alwaysOnTop: true,
   collapsed: false,
-  opacity: 0.96,
   refreshMode: 'auto',
   refreshIntervalMinutes: 5,
   pauseWhenLocked: true,
@@ -128,7 +130,9 @@ export interface AgyDeskApi {
   quitApp: () => Promise<void>
   detectAgyPath: () => Promise<{ found: boolean; path: string | null }>
   getAppInfo: () => Promise<{ version: string; platform: string }>
+  getResolvedTheme: () => Promise<ResolvedTheme>
   onQuotaStateChanged: (callback: (state: QuotaState) => void) => () => void
   onSettingsChanged: (callback: (settings: AppSettings) => void) => () => void
+  onThemeChanged: (callback: (theme: ResolvedTheme) => void) => () => void
   onNavigate: (callback: (view: AppView) => void) => () => void
 }

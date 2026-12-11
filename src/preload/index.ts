@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AgyDeskApi, AppSettings, AppView, QuotaState } from '../shared/types'
+import type { AgyDeskApi, AppSettings, AppView, QuotaState, ResolvedTheme } from '../shared/types'
 
 const api: AgyDeskApi = {
   getQuotaState: () => ipcRenderer.invoke('agy-desk:get-quota-state'),
@@ -13,6 +13,7 @@ const api: AgyDeskApi = {
   quitApp: () => ipcRenderer.invoke('agy-desk:quit-app'),
   detectAgyPath: () => ipcRenderer.invoke('agy-desk:detect-agy-path'),
   getAppInfo: () => ipcRenderer.invoke('agy-desk:get-app-info'),
+  getResolvedTheme: () => ipcRenderer.invoke('agy-desk:get-resolved-theme'),
 
   onQuotaStateChanged: (callback: (state: QuotaState) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: QuotaState): void => callback(state)
@@ -24,6 +25,12 @@ const api: AgyDeskApi = {
       callback(settings)
     ipcRenderer.on('agy-desk:settings', handler)
     return () => ipcRenderer.removeListener('agy-desk:settings', handler)
+  },
+  onThemeChanged: (callback: (theme: ResolvedTheme) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, theme: ResolvedTheme): void =>
+      callback(theme)
+    ipcRenderer.on('agy-desk:theme', handler)
+    return () => ipcRenderer.removeListener('agy-desk:theme', handler)
   },
   onNavigate: (callback: (view: AppView) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, view: AppView): void => callback(view)
