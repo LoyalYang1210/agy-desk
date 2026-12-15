@@ -42,9 +42,14 @@ describe('AgyUsageService scheduler', () => {
 
     // Advance 3 minutes, then simulate dragging window & toggling pin/theme
     await vi.advanceTimersByTimeAsync(3 * 60 * 1000)
-    service.applySettings({ ...initial, windowPosition: { x: 120, y: 80 } })
-    service.applySettings({ ...initial, windowPosition: { x: 120, y: 80 }, theme: 'light' })
-    service.applySettings({ ...initial, windowPosition: { x: 120, y: 80 }, theme: 'light', alwaysOnTop: false })
+    service.applySettings({ ...initial, floatingPosition: { x: 120, y: 80 } })
+    service.applySettings({ ...initial, floatingPosition: { x: 120, y: 80 }, theme: 'light' })
+    service.applySettings({
+      ...initial,
+      floatingPosition: { x: 120, y: 80 },
+      theme: 'light',
+      floatingAlwaysOnTop: false
+    })
     expect(exec).toHaveBeenCalledTimes(1)
 
     // Remaining 2 minutes should trigger refresh right at the 5-minute mark!

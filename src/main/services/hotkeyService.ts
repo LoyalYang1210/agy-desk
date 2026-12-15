@@ -2,7 +2,8 @@ import { globalShortcut } from 'electron'
 import type { AppSettings } from '../../shared/types'
 
 interface HotkeyHandlers {
-  onToggleWindow: () => void
+  onToggleMain: () => void
+  onToggleWidget: () => void
   onRefreshQuota: () => void
 }
 
@@ -17,7 +18,8 @@ export class HotkeyService {
     globalShortcut.unregisterAll()
     if (!settings.hotkeysEnabled) return
 
-    this.tryRegister(settings.toggleHotkey, () => this.handlers.onToggleWindow())
+    this.tryRegister(settings.toggleMainHotkey, () => this.handlers.onToggleMain())
+    this.tryRegister(settings.toggleWidgetHotkey, () => this.handlers.onToggleWidget())
     this.tryRegister(settings.refreshHotkey, () => this.handlers.onRefreshQuota())
   }
 

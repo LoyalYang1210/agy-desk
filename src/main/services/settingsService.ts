@@ -5,6 +5,13 @@ import { ALLOWED_REFRESH_INTERVALS, DEFAULT_SETTINGS, type AppSettings } from '.
 
 type SettingsListener = (settings: AppSettings) => void
 
+interface LegacySettingsShape {
+  alwaysOnTop?: boolean
+  collapsed?: boolean
+  windowPosition?: { x: number; y: number } | null
+  toggleHotkey?: string
+}
+
 export class SettingsService {
   private settings: AppSettings
   private readonly filePath: string
@@ -15,54 +22,113 @@ export class SettingsService {
     this.settings = this.load()
   }
 
-  private sanitize(raw: Partial<AppSettings>): AppSettings {
+  private sanitize(raw: Partial<AppSettings> & LegacySettingsShape): AppSettings {
     const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...raw
+    }
+
+    // Migrate legacy v0.1.0 fields if new dual-window fields are absent
+    if (raw.floatingAlwaysOnTop === undefined && typeof raw.alwaysOnTop === 'boolean') {
+      merged.floatingAlwaysOnTop = raw.alwaysOnTop
+    }
+    if (raw.floatingCollapsed === undefined && typeof raw.collapsed === 'boolean') {
+      merged.floatingCollapsed = raw.collapsed
+    }
+    if (raw.floatingPosition === undefined && raw.windowPosition) {
+      merged.floatingPosition = raw.windowPosition
+    }
+    if (raw.toggleMainHotkey === undefined && typeof raw.toggleHotkey === 'string') {
+      merged.toggleMainHotkey = raw.toggleHotkey
     }
 
     const interval = Number(merged.refreshIntervalMinutes)
     const allowedSet = new Set<number>(ALLOWED_REFRESH_INTERVALS)
     merged.refreshIntervalMinutes = allowedSet.has(interval)
       ? interval
-      : Math.max(2, Number.isFinite(interval) ? Math.round(interval) : DEFAULT_SETTINGS.refreshIntervalMinutes)
+      : Math.max(
+          2,
+          Number.isFinite(interval) ? Math.round(interval) : DEFAULT_SETTINGS.refreshIntervalMinutes
+        )
 
     merged.theme =
       merged.theme === 'light' || merged.theme === 'dark' || merged.theme === 'system'
         ? merged.theme
         : DEFAULT_SETTINGS.theme
+    merged.closeMainBehavior = merged.closeMainBehavior === 'quit' ? 'quit' : 'tray'
     merged.refreshMode = merged.refreshMode === 'manual' ? 'manual' : 'auto'
-    merged.floatingMode = Boolean(merged.floatingMode)
-    merged.alwaysOnTop = Boolean(merged.alwaysOnTop)
-    merged.collapsed = Boolean(merged.collapsed)
+    merged.floatingWidgetEnabled = Boolean(merged.floatingWidgetEnabled)
+    merged.floatingAlwaysOnTop = Boolean(merged.floatingAlwaysOnTop)
+    merged.floatingCollapsed = Boolean(merged.floatingCollapsed)
     merged.pauseWhenLocked = Boolean(merged.pauseWhenLocked)
     merged.hotkeysEnabled = Boolean(merged.hotkeysEnabled)
     merged.launchAtStartup = Boolean(merged.launchAtStartup)
     merged.agyPath = typeof merged.agyPath === 'string' ? merged.agyPath.trim() : ''
-    merged.toggleHotkey =
-      typeof merged.toggleHotkey === 'string' && merged.toggleHotkey.trim()
-        ? merged.toggleHotkey.trim()
-        : DEFAULT_SETTINGS.toggleHotkey
+
+    merged.toggleMainHotkey =
+      typeof merged.toggleMainHotkey === 'string' && merged.toggleMainHotkey.trim()
+        ? merged.toggleMainHotkey.trim()
+        : DEFAULT_SETTINGS.toggleMainHotkey
+    merged.toggleWidgetHotkey =
+      typeof merged.toggleWidgetHotkey === 'string' && merged.toggleWidgetHotkey.trim()
+        ? merged.toggleWidgetHotkey.trim()
+        : DEFAULT_SETTINGS.toggleWidgetHotkey
     merged.refreshHotkey =
       typeof merged.refreshHotkey === 'string' && merged.refreshHotkey.trim()
         ? merged.refreshHotkey.trim()
         : DEFAULT_SETTINGS.refreshHotkey
 
     if (
-      merged.windowPosition &&
-      (typeof merged.windowPosition.x !== 'number' || typeof merged.windowPosition.y !== 'number')
+      merged.floatingPosition &&
+      (typeof merged.floatingPosition.x !== 'number' ||
+        typeof merged.floatingPosition.y !== 'number')
     ) {
-      merged.windowPosition = null
+      merged.floatingPosition = null
     }
 
-    return merged
+    if (merged.mainWindowBounds) {
+      const b = merged.mainWindowBounds
+      if (typeof b.width !== 'number' || typeof b.height !== 'number' || b.width < 600 || b.height < 400) {
+        merged.mainWindowBounds = null
+      }
+    }
+
+    if (merged.floatingPinnedGroupIds !== null) {
+      if (Array.isArray(merged.floatingPinnedGroupIds)) {
+        merged.floatingPinnedGroupIds = merged.floatingPinnedGroupIds.filter(
+          (id): id is string => typeof id === 'string' && id.trim().length > 0
+        )
+      } else {
+        merged.floatingPinnedGroupIds = null
+      }
+    }
+
+    return {
+      theme: merged.theme,
+      closeMainBehavior: merged.closeMainBehavior,
+      floatingWidgetEnabled: merged.floatingWidgetEnabled,
+      floatingAlwaysOnTop: merged.floatingAlwaysOnTop,
+      floatingCollapsed: merged.floatingCollapsed,
+      floatingPinnedGroupIds: merged.floatingPinnedGroupIds,
+      floatingPosition: merged.floatingPosition,
+      mainWindowBounds: merged.mainWindowBounds,
+      refreshMode: merged.refreshMode,
+      refreshIntervalMinutes: merged.refreshIntervalMinutes,
+      pauseWhenLocked: merged.pauseWhenLocked,
+      hotkeysEnabled: merged.hotkeysEnabled,
+      toggleMainHotkey: merged.toggleMainHotkey,
+      toggleWidgetHotkey: merged.toggleWidgetHotkey,
+      refreshHotkey: merged.refreshHotkey,
+      agyPath: merged.agyPath,
+      launchAtStartup: merged.launchAtStartup
+    }
   }
 
   private load(): AppSettings {
     try {
       if (fs.existsSync(this.filePath)) {
         const content = fs.readFileSync(this.filePath, 'utf-8')
-        const parsed = JSON.parse(content) as Partial<AppSettings>
+        const parsed = JSON.parse(content) as Partial<AppSettings> & LegacySettingsShape
         return this.sanitize(parsed)
       }
     } catch {

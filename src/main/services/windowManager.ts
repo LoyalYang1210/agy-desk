@@ -1,86 +1,79 @@
 import fs from 'fs'
 import path from 'path'
-import { BrowserWindow, app, nativeTheme, screen, type Rectangle } from 'electron'
-import type { AppSettings, AppView, QuotaState, ResolvedTheme } from '../../shared/types'
+import { BrowserWindow, app, nativeTheme, screen } from 'electron'
+import type {
+  AppSettings,
+  MainSection,
+  QuotaState,
+  ResolvedTheme,
+  WindowBounds,
+  WindowPosition
+} from '../../shared/types'
 
-const COLLAPSED_WIDTH = 344
-const EXPANDED_WIDTH = 376
-const MIN_HEIGHT = 56
-const MAX_HEIGHT = 680
+const MAIN_DEFAULT_WIDTH = 960
+const MAIN_DEFAULT_HEIGHT = 640
+const MAIN_MIN_WIDTH = 780
+const MAIN_MIN_HEIGHT = 520
+
+const WIDGET_COLLAPSED_WIDTH = 340
+const WIDGET_EXPANDED_WIDTH = 372
+const WIDGET_MIN_HEIGHT = 56
+const WIDGET_MAX_HEIGHT = 680
+
 const DARK_BG = '#0e1117'
 const LIGHT_BG = '#f3f5f9'
 
-export class WindowManager {
-  private window: BrowserWindow | null = null
-  private settings: AppSettings
-  private currentView: AppView = 'quota'
-  private isQuitting = false
-  private lastToggleAt = 0
-  private moveSaveTimer: NodeJS.Timeout | null = null
-  private readonly onPositionSaved: (pos: { x: number; y: number }) => void
+interface WindowManagerCallbacks {
+  onMainBoundsSaved: (bounds: WindowBounds) => void
+  onWidgetPositionSaved: (pos: WindowPosition) => void
+  onRequestQuit: () => void
+}
 
-  constructor(
-    initialSettings: AppSettings,
-    onPositionSaved: (pos: { x: number; y: number }) => void
-  ) {
+export class WindowManager {
+  private mainWindow: BrowserWindow | null = null
+  private widgetWindow: BrowserWindow | null = null
+  private settings: AppSettings
+  private isQuitting = false
+  private mainBoundsTimer: NodeJS.Timeout | null = null
+  private widgetMoveTimer: NodeJS.Timeout | null = null
+  private readonly callbacks: WindowManagerCallbacks
+
+  constructor(initialSettings: AppSettings, callbacks: WindowManagerCallbacks) {
     this.settings = initialSettings
-    this.onPositionSaved = onPositionSaved
+    this.callbacks = callbacks
   }
 
   public setQuitting(quitting: boolean): void {
     this.isQuitting = quitting
   }
 
-  public getWindow(): BrowserWindow | null {
-    return this.window
+  public getResolvedTheme(): ResolvedTheme {
+    return nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
   }
 
-  private getTargetWidth(): number {
-    if (this.currentView === 'settings') return EXPANDED_WIDTH
-    return this.settings.floatingMode && this.settings.collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH
+  private getThemeBackground(): string {
+    return this.getResolvedTheme() === 'dark' ? DARK_BG : LIGHT_BG
   }
 
-  private getDefaultFloatingPosition(width: number): { x: number; y: number } {
-    const primary = screen.getPrimaryDisplay().workArea
-    return {
-      x: Math.round(primary.x + primary.width - width - 20),
-      y: Math.round(primary.y + 20)
+  public syncNativeTheme(theme: AppSettings['theme']): void {
+    nativeTheme.themeSource = theme
+    this.applyResolvedTheme()
+  }
+
+  public applyResolvedTheme(): void {
+    const resolved = this.getResolvedTheme()
+    const bg = this.getThemeBackground()
+    for (const win of this.getActiveWindows()) {
+      win.setBackgroundColor(bg)
+      win.webContents.send('agy-desk:theme', resolved)
     }
   }
 
-  private clampToVisibleDisplay(x: number, y: number, width: number, height: number): { x: number; y: number } {
-    const displays = screen.getAllDisplays()
-    const targetDisplay =
-      displays.find((d) => {
-        const wa = d.workArea
-        return x + width / 2 >= wa.x && x + width / 2 <= wa.x + wa.width && y >= wa.y - 40 && y <= wa.y + wa.height
-      }) ?? screen.getPrimaryDisplay()
-
-    const wa = targetDisplay.workArea
-    const clampedX = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - width - 8))
-    const clampedY = Math.max(wa.y + 8, Math.min(y, wa.y + wa.height - Math.min(height, wa.height - 16) - 8))
-    return { x: Math.round(clampedX), y: Math.round(clampedY) }
-  }
-
-  private getTrayPopupPosition(width: number, height: number, trayBounds?: Rectangle): { x: number; y: number } {
-    const display = trayBounds
-      ? screen.getDisplayMatching(trayBounds)
-      : screen.getPrimaryDisplay()
-    const wa = display.workArea
-
-    if (trayBounds && trayBounds.width > 0 && trayBounds.height > 0) {
-      const centerX = Math.round(trayBounds.x + trayBounds.width / 2 - width / 2)
-      const clampedX = Math.max(wa.x + 12, Math.min(centerX, wa.x + wa.width - width - 12))
-      // Windows taskbar usually at bottom; macOS menu bar at top
-      const isTopBar = trayBounds.y < wa.y + wa.height / 2
-      const targetY = isTopBar ? wa.y + 10 : wa.y + wa.height - height - 12
-      return { x: clampedX, y: Math.max(wa.y + 8, Math.round(targetY)) }
-    }
-
-    return {
-      x: Math.round(wa.x + wa.width - width - 14),
-      y: Math.round(wa.y + wa.height - height - 14)
-    }
+  private getActiveWindows(): BrowserWindow[] {
+    const list: BrowserWindow[] = []
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) list.push(this.mainWindow)
+    if (this.widgetWindow && !this.widgetWindow.isDestroyed()) list.push(this.widgetWindow)
+    return list
   }
 
   private resolveWindowIcon(): string | undefined {
@@ -93,44 +86,192 @@ export class WindowManager {
     return candidates.find((p) => fs.existsSync(p))
   }
 
-  public getResolvedTheme(): ResolvedTheme {
-    return nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
-  }
-
-  public syncNativeTheme(theme: AppSettings['theme']): void {
-    nativeTheme.themeSource = theme
-    this.applyResolvedTheme()
-  }
-
-  public applyResolvedTheme(): void {
-    const resolved = this.getResolvedTheme()
-    if (this.window && !this.window.isDestroyed()) {
-      this.window.setBackgroundColor(resolved === 'dark' ? DARK_BG : LIGHT_BG)
-      this.window.webContents.send('agy-desk:theme', resolved)
+  private loadRendererWindow(win: BrowserWindow, mode: 'main' | 'widget'): void {
+    if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) {
+      const base = process.env['ELECTRON_RENDERER_URL']
+      const sep = base.includes('?') ? '&' : '?'
+      void win.loadURL(`${base}${sep}window=${mode}`)
+    } else {
+      void win.loadFile(path.join(__dirname, '../renderer/index.html'), {
+        query: { window: mode }
+      })
     }
   }
 
-  public createWindow(): BrowserWindow {
+  private clampToVisibleDisplay(
+    x: number,
+    y: number,
+    width: number,
+    height: number
+  ): { x: number; y: number } {
+    const displays = screen.getAllDisplays()
+    const targetDisplay =
+      displays.find((d) => {
+        const wa = d.workArea
+        return (
+          x + width / 2 >= wa.x &&
+          x + width / 2 <= wa.x + wa.width &&
+          y >= wa.y - 40 &&
+          y <= wa.y + wa.height
+        )
+      }) ?? screen.getPrimaryDisplay()
+
+    const wa = targetDisplay.workArea
+    const clampedX = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - width - 8))
+    const clampedY = Math.max(
+      wa.y + 8,
+      Math.min(y, wa.y + wa.height - Math.min(height, wa.height - 16) - 8)
+    )
+    return { x: Math.round(clampedX), y: Math.round(clampedY) }
+  }
+
+  private getDefaultWidgetPosition(width: number): { x: number; y: number } {
+    const primary = screen.getPrimaryDisplay().workArea
+    return {
+      x: Math.round(primary.x + primary.width - width - 20),
+      y: Math.round(primary.y + 20)
+    }
+  }
+
+  public initWindows(): void {
     nativeTheme.themeSource = this.settings.theme
-    const resolvedTheme = this.getResolvedTheme()
-    const width = this.getTargetWidth()
-    const initialHeight = this.settings.floatingMode && this.settings.collapsed ? 84 : 380
-    const initialPos = this.settings.floatingMode
-      ? this.settings.windowPosition
-        ? this.clampToVisibleDisplay(
-            this.settings.windowPosition.x,
-            this.settings.windowPosition.y,
-            width,
-            initialHeight
-          )
-        : this.getDefaultFloatingPosition(width)
-      : this.getTrayPopupPosition(width, initialHeight)
+    this.createMainWindow(true)
+    if (this.settings.floatingWidgetEnabled) {
+      this.ensureWidgetWindow(true)
+    }
+  }
+
+  public createMainWindow(showOnReady = true): BrowserWindow {
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      return this.mainWindow
+    }
+
+    const saved = this.settings.mainWindowBounds
+    const width = Math.max(MAIN_MIN_WIDTH, saved?.width ?? MAIN_DEFAULT_WIDTH)
+    const height = Math.max(MAIN_MIN_HEIGHT, saved?.height ?? MAIN_DEFAULT_HEIGHT)
+
+    let x: number | undefined
+    let y: number | undefined
+    if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') {
+      const clamped = this.clampToVisibleDisplay(saved.x, saved.y, width, height)
+      x = clamped.x
+      y = clamped.y
+    }
+
+    const win = new BrowserWindow({
+      width,
+      height,
+      minWidth: MAIN_MIN_WIDTH,
+      minHeight: MAIN_MIN_HEIGHT,
+      x,
+      y,
+      center: x === undefined || y === undefined,
+      title: 'agy-desk',
+      icon: this.resolveWindowIcon(),
+      show: false,
+      frame: false,
+      transparent: false,
+      autoHideMenuBar: true,
+      resizable: true,
+      maximizable: true,
+      minimizable: true,
+      skipTaskbar: false,
+      hasShadow: true,
+      roundedCorners: true,
+      backgroundColor: this.getThemeBackground(),
+      webPreferences: {
+        preload: path.join(__dirname, '../preload/index.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    })
+
+    win.setMenuBarVisibility(false)
+
+    const saveBoundsDebounced = (): void => {
+      if (!this.mainWindow || this.mainWindow.isDestroyed() || this.mainWindow.isMaximized()) {
+        return
+      }
+      if (this.mainBoundsTimer) clearTimeout(this.mainBoundsTimer)
+      this.mainBoundsTimer = setTimeout(() => {
+        if (!this.mainWindow || this.mainWindow.isDestroyed() || this.mainWindow.isMaximized()) {
+          return
+        }
+        const b = this.mainWindow.getBounds()
+        this.callbacks.onMainBoundsSaved({ x: b.x, y: b.y, width: b.width, height: b.height })
+      }, 300)
+    }
+
+    win.on('moved', saveBoundsDebounced)
+    win.on('resized', saveBoundsDebounced)
+
+    win.on('maximize', () => {
+      win.webContents.send('agy-desk:main-maximized', true)
+    })
+    win.on('unmaximize', () => {
+      win.webContents.send('agy-desk:main-maximized', false)
+    })
+
+    win.on('close', (event) => {
+      if (this.isQuitting) return
+      if (this.settings.closeMainBehavior === 'tray') {
+        event.preventDefault()
+        win.hide()
+      } else {
+        event.preventDefault()
+        this.callbacks.onRequestQuit()
+      }
+    })
+
+    win.once('ready-to-show', () => {
+      if (showOnReady) {
+        win.show()
+      }
+    })
+
+    this.loadRendererWindow(win, 'main')
+    this.mainWindow = win
+    return win
+  }
+
+  private getWidgetTargetWidth(): number {
+    return this.settings.floatingCollapsed ? WIDGET_COLLAPSED_WIDTH : WIDGET_EXPANDED_WIDTH
+  }
+
+  private resizeWidget(width: number, height: number): void {
+    if (!this.widgetWindow || this.widgetWindow.isDestroyed()) return
+    const [curW, curH] = this.widgetWindow.getSize()
+    if (curW === width && curH === height) return
+    this.widgetWindow.setResizable(true)
+    this.widgetWindow.setSize(width, height, false)
+    this.widgetWindow.setResizable(false)
+  }
+
+  public ensureWidgetWindow(showOnReady = true): BrowserWindow {
+    if (this.widgetWindow && !this.widgetWindow.isDestroyed()) {
+      if (showOnReady && !this.widgetWindow.isVisible()) {
+        this.widgetWindow.show()
+      }
+      return this.widgetWindow
+    }
+
+    const width = this.getWidgetTargetWidth()
+    const initialHeight = this.settings.floatingCollapsed ? 86 : 360
+    const pos = this.settings.floatingPosition
+      ? this.clampToVisibleDisplay(
+          this.settings.floatingPosition.x,
+          this.settings.floatingPosition.y,
+          width,
+          initialHeight
+        )
+      : this.getDefaultWidgetPosition(width)
 
     const win = new BrowserWindow({
       width,
       height: initialHeight,
-      x: initialPos.x,
-      y: initialPos.y,
+      x: pos.x,
+      y: pos.y,
       title: '',
       icon: this.resolveWindowIcon(),
       show: false,
@@ -145,8 +286,8 @@ export class WindowManager {
       skipTaskbar: true,
       hasShadow: true,
       roundedCorners: true,
-      alwaysOnTop: this.settings.floatingMode ? this.settings.alwaysOnTop : true,
-      backgroundColor: resolvedTheme === 'dark' ? DARK_BG : LIGHT_BG,
+      alwaysOnTop: this.settings.floatingAlwaysOnTop,
+      backgroundColor: this.getThemeBackground(),
       webPreferences: {
         preload: path.join(__dirname, '../preload/index.js'),
         contextIsolation: true,
@@ -156,181 +297,168 @@ export class WindowManager {
     })
 
     win.setMenuBarVisibility(false)
-    if (this.settings.floatingMode && this.settings.alwaysOnTop) {
+    if (this.settings.floatingAlwaysOnTop) {
       win.setAlwaysOnTop(true, 'floating')
     }
 
+    win.on('moved', () => {
+      if (!this.widgetWindow || this.widgetWindow.isDestroyed()) return
+      if (this.widgetMoveTimer) clearTimeout(this.widgetMoveTimer)
+      this.widgetMoveTimer = setTimeout(() => {
+        if (!this.widgetWindow || this.widgetWindow.isDestroyed()) return
+        const [x, y] = this.widgetWindow.getPosition()
+        this.callbacks.onWidgetPositionSaved({ x, y })
+      }, 250)
+    })
+
     win.on('close', (event) => {
-      if (!this.isQuitting) {
+      if (!this.isQuitting && this.settings.floatingWidgetEnabled) {
         event.preventDefault()
         win.hide()
       }
     })
 
-    win.on('blur', () => {
-      // Only auto-hide on blur when floating mode is OFF (tray popup mode)
-      if (!this.settings.floatingMode && Date.now() - this.lastToggleAt > 250) {
-        win.hide()
-      }
-    })
-
-    win.on('moved', () => {
-      if (!this.settings.floatingMode || !this.window) return
-      if (this.moveSaveTimer) clearTimeout(this.moveSaveTimer)
-      this.moveSaveTimer = setTimeout(() => {
-        if (!this.window || this.window.isDestroyed()) return
-        const [x, y] = this.window.getPosition()
-        this.onPositionSaved({ x, y })
-      }, 250)
-    })
-
     win.once('ready-to-show', () => {
-      if (this.settings.floatingMode) {
+      if (showOnReady && this.settings.floatingWidgetEnabled) {
         win.show()
       }
     })
 
-    if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) {
-      void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
-    } else {
-      void win.loadFile(path.join(__dirname, '../renderer/index.html'))
-    }
-
-    this.window = win
+    this.loadRendererWindow(win, 'widget')
+    this.widgetWindow = win
     return win
   }
 
-  private resizeWindow(width: number, height: number): void {
-    if (!this.window || this.window.isDestroyed()) return
-    const [curW, curH] = this.window.getSize()
-    if (curW === width && curH === height) return
-    this.window.setResizable(true)
-    this.window.setSize(width, height, false)
-    this.window.setResizable(false)
+  public destroyWidgetWindow(): void {
+    if (this.widgetWindow && !this.widgetWindow.isDestroyed()) {
+      const target = this.widgetWindow
+      this.widgetWindow = null
+      target.destroy()
+    }
+  }
+
+  public destroyAllWindows(): void {
+    this.isQuitting = true
+    this.destroyWidgetWindow()
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      const target = this.mainWindow
+      this.mainWindow = null
+      target.destroy()
+    }
   }
 
   public applySettings(nextSettings: AppSettings): void {
     const prev = this.settings
     this.settings = nextSettings
-    if (!this.window || this.window.isDestroyed()) return
 
-    const targetWidth = this.getTargetWidth()
-    const [curW, currentHeight] = this.window.getSize()
-    if (curW !== targetWidth) {
-      this.resizeWindow(targetWidth, currentHeight)
-    }
-
-    const modeChanged = nextSettings.floatingMode !== prev.floatingMode
-    const pinChanged = nextSettings.alwaysOnTop !== prev.alwaysOnTop
-    const themeChanged = nextSettings.theme !== prev.theme
-
-    if (themeChanged) {
+    if (nextSettings.theme !== prev.theme) {
       this.syncNativeTheme(nextSettings.theme)
     }
 
-    if (nextSettings.floatingMode) {
-      if (modeChanged || pinChanged) {
-        this.window.setAlwaysOnTop(nextSettings.alwaysOnTop, 'floating')
+    // Handle floating widget enable / disable lifecycle
+    if (nextSettings.floatingWidgetEnabled !== prev.floatingWidgetEnabled) {
+      if (nextSettings.floatingWidgetEnabled) {
+        this.ensureWidgetWindow(true)
+      } else {
+        this.destroyWidgetWindow()
       }
-      if (!prev.floatingMode) {
-        const pos = nextSettings.windowPosition
-          ? this.clampToVisibleDisplay(
-              nextSettings.windowPosition.x,
-              nextSettings.windowPosition.y,
-              targetWidth,
-              currentHeight
-            )
-          : this.getDefaultFloatingPosition(targetWidth)
-        this.window.setPosition(pos.x, pos.y, false)
-        this.window.show()
+    } else if (nextSettings.floatingWidgetEnabled && this.widgetWindow && !this.widgetWindow.isDestroyed()) {
+      if (nextSettings.floatingAlwaysOnTop !== prev.floatingAlwaysOnTop) {
+        this.widgetWindow.setAlwaysOnTop(nextSettings.floatingAlwaysOnTop, 'floating')
       }
-    } else if (modeChanged) {
-      // Switched to tray popup mode
-      this.window.setAlwaysOnTop(true, 'pop-up-menu')
-      const pos = this.getTrayPopupPosition(targetWidth, currentHeight)
-      this.window.setPosition(pos.x, pos.y, false)
+      if (nextSettings.floatingCollapsed !== prev.floatingCollapsed) {
+        const targetWidth = this.getWidgetTargetWidth()
+        const [, curH] = this.widgetWindow.getSize()
+        this.resizeWidget(targetWidth, curH)
+      }
     }
 
     this.sendSettings(nextSettings)
   }
 
-  public setContentHeight(rawHeight: number, view?: AppView): void {
-    if (view) {
-      this.currentView = view
-    }
-    if (!this.window || this.window.isDestroyed()) return
-    const targetWidth = this.getTargetWidth()
-    const targetHeight = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.ceil(rawHeight)))
-    const [curW, curH] = this.window.getSize()
+  public setWidgetContentHeight(rawHeight: number): void {
+    if (!this.widgetWindow || this.widgetWindow.isDestroyed()) return
+    const targetWidth = this.getWidgetTargetWidth()
+    const targetHeight = Math.max(WIDGET_MIN_HEIGHT, Math.min(WIDGET_MAX_HEIGHT, Math.ceil(rawHeight)))
+    const [curW, curH] = this.widgetWindow.getSize()
 
     if (curW === targetWidth && Math.abs(curH - targetHeight) <= 1) {
       return
     }
 
-    this.resizeWindow(targetWidth, targetHeight)
+    this.resizeWidget(targetWidth, targetHeight)
 
-    if (!this.settings.floatingMode && this.window.isVisible()) {
-      const pos = this.getTrayPopupPosition(targetWidth, targetHeight)
-      this.window.setPosition(pos.x, pos.y, false)
-    } else if (this.settings.floatingMode) {
-      const [x, y] = this.window.getPosition()
-      const clamped = this.clampToVisibleDisplay(x, y, targetWidth, targetHeight)
-      if (clamped.x !== x || clamped.y !== y) {
-        this.window.setPosition(clamped.x, clamped.y, false)
+    const [x, y] = this.widgetWindow.getPosition()
+    const clamped = this.clampToVisibleDisplay(x, y, targetWidth, targetHeight)
+    if (clamped.x !== x || clamped.y !== y) {
+      this.widgetWindow.setPosition(clamped.x, clamped.y, false)
+    }
+  }
+
+  public showMainWindow(section?: MainSection): void {
+    const win = this.createMainWindow(true)
+    if (win.isMinimized()) {
+      win.restore()
+    }
+    win.show()
+    win.focus()
+    if (section) {
+      if (win.webContents.isLoading()) {
+        win.webContents.once('did-finish-load', () => {
+          win.webContents.send('agy-desk:navigate-main', section)
+        })
+      } else {
+        win.webContents.send('agy-desk:navigate-main', section)
       }
     }
   }
 
-  public toggleVisibility(trayBounds?: Rectangle): void {
-    if (!this.window || this.window.isDestroyed()) return
-    this.lastToggleAt = Date.now()
-    if (this.window.isVisible()) {
-      this.window.hide()
+  public toggleMainWindow(): void {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) {
+      this.showMainWindow()
       return
     }
-    this.showWindow(trayBounds)
-  }
-
-  public showWindow(trayBounds?: Rectangle): void {
-    if (!this.window || this.window.isDestroyed()) return
-    this.lastToggleAt = Date.now()
-    const [width, height] = this.window.getSize()
-
-    if (this.settings.floatingMode) {
-      const [x, y] = this.window.getPosition()
-      const pos = this.clampToVisibleDisplay(x, y, width, height)
-      this.window.setPosition(pos.x, pos.y, false)
+    if (this.mainWindow.isVisible() && !this.mainWindow.isMinimized()) {
+      this.mainWindow.hide()
     } else {
-      const pos = this.getTrayPopupPosition(width, height, trayBounds)
-      this.window.setPosition(pos.x, pos.y, false)
+      this.showMainWindow()
     }
-
-    this.window.show()
-    this.window.focus()
   }
 
-  public hideWindow(): void {
-    if (!this.window || this.window.isDestroyed()) return
-    this.window.hide()
+  public minimizeMainWindow(): void {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return
+    this.mainWindow.minimize()
   }
 
-  public navigate(view: AppView, trayBounds?: Rectangle): void {
-    this.currentView = view
-    if (!this.window || this.window.isDestroyed()) return
-    const targetWidth = this.getTargetWidth()
-    const [, curH] = this.window.getSize()
-    this.resizeWindow(targetWidth, curH)
-    this.showWindow(trayBounds)
-    this.window.webContents.send('agy-desk:navigate', view)
+  public toggleMaximizeMainWindow(): boolean {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return false
+    if (this.mainWindow.isMaximized()) {
+      this.mainWindow.unmaximize()
+      return false
+    }
+    this.mainWindow.maximize()
+    return true
+  }
+
+  public isMainWindowMaximized(): boolean {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return false
+    return this.mainWindow.isMaximized()
+  }
+
+  public closeMainWindow(): void {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return
+    this.mainWindow.close()
   }
 
   public sendQuotaState(state: QuotaState): void {
-    if (!this.window || this.window.isDestroyed()) return
-    this.window.webContents.send('agy-desk:quota-state', state)
+    for (const win of this.getActiveWindows()) {
+      win.webContents.send('agy-desk:quota-state', state)
+    }
   }
 
   public sendSettings(settings: AppSettings): void {
-    if (!this.window || this.window.isDestroyed()) return
-    this.window.webContents.send('agy-desk:settings', settings)
+    for (const win of this.getActiveWindows()) {
+      win.webContents.send('agy-desk:settings', settings)
+    }
   }
 }

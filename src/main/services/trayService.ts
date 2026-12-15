@@ -1,16 +1,16 @@
 import fs from 'fs'
 import path from 'path'
-import { Menu, Tray, app, nativeImage, type Rectangle } from 'electron'
+import { Menu, Tray, app, nativeImage } from 'electron'
 import type { AppSettings, QuotaState } from '../../shared/types'
 import { buildTrayTooltip } from '../../shared/usageParser'
 
 interface TrayHandlers {
-  onToggleWindow: (bounds?: Rectangle) => void
+  onOpenMain: () => void
   onRefreshNow: () => void
-  onToggleFloatingMode: (enabled: boolean) => void
-  onToggleAlwaysOnTop: (enabled: boolean) => void
-  onToggleCollapsed: (collapsed: boolean) => void
-  onOpenSettings: (bounds?: Rectangle) => void
+  onToggleFloatingWidget: (enabled: boolean) => void
+  onToggleFloatingAlwaysOnTop: (enabled: boolean) => void
+  onToggleFloatingCollapsed: (collapsed: boolean) => void
+  onOpenSettings: () => void
   onQuit: () => void
 }
 
@@ -50,7 +50,7 @@ export class TrayService {
     this.tray.setToolTip(buildTrayTooltip(this.quotaState.snapshot, this.quotaState.error))
 
     this.tray.on('click', () => {
-      this.handlers.onToggleWindow(this.tray?.getBounds())
+      this.handlers.onOpenMain()
     })
 
     this.rebuildMenu()
@@ -70,11 +70,10 @@ export class TrayService {
 
   private rebuildMenu(): void {
     if (!this.tray) return
-    const bounds = this.tray.getBounds()
     const menu = Menu.buildFromTemplate([
       {
-        label: '显示 / 隐藏看板',
-        click: () => this.handlers.onToggleWindow(bounds)
+        label: '打开 agy-desk 主程序',
+        click: () => this.handlers.onOpenMain()
       },
       {
         label: '立即刷新额度',
@@ -82,29 +81,29 @@ export class TrayService {
       },
       { type: 'separator' },
       {
-        label: '开启悬浮窗模式',
+        label: '显示桌面悬浮窗',
         type: 'checkbox',
-        checked: this.settings.floatingMode,
-        click: (item) => this.handlers.onToggleFloatingMode(item.checked)
+        checked: this.settings.floatingWidgetEnabled,
+        click: (item) => this.handlers.onToggleFloatingWidget(item.checked)
       },
       {
-        label: '窗口置顶',
+        label: '悬浮窗置顶',
         type: 'checkbox',
-        enabled: this.settings.floatingMode,
-        checked: this.settings.alwaysOnTop,
-        click: (item) => this.handlers.onToggleAlwaysOnTop(item.checked)
+        enabled: this.settings.floatingWidgetEnabled,
+        checked: this.settings.floatingAlwaysOnTop,
+        click: (item) => this.handlers.onToggleFloatingAlwaysOnTop(item.checked)
       },
       {
-        label: '折叠为极简悬浮条',
+        label: '悬浮窗折叠为极简条',
         type: 'checkbox',
-        enabled: this.settings.floatingMode,
-        checked: this.settings.collapsed,
-        click: (item) => this.handlers.onToggleCollapsed(item.checked)
+        enabled: this.settings.floatingWidgetEnabled,
+        checked: this.settings.floatingCollapsed,
+        click: (item) => this.handlers.onToggleFloatingCollapsed(item.checked)
       },
       { type: 'separator' },
       {
-        label: '设置...',
-        click: () => this.handlers.onOpenSettings(bounds)
+        label: '系统设置...',
+        click: () => this.handlers.onOpenSettings()
       },
       {
         label: '退出 agy-desk',

@@ -1,13 +1,13 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useState } from 'react'
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
-  type AppView,
+  type MainSection,
   type QuotaState,
   type ResolvedTheme
 } from '@shared/types'
-import { QuotaModule } from './modules/quota/QuotaModule'
-import { SettingsModule } from './modules/settings/SettingsModule'
+import { FloatingWidget } from './modules/widget/FloatingWidget'
+import { MainWorkbench } from './modules/workbench/MainWorkbench'
 
 const INITIAL_QUOTA_STATE: QuotaState = {
   snapshot: null,
@@ -23,14 +23,21 @@ function getInitialResolvedTheme(): ResolvedTheme {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
+function isWidgetWindowMode(): boolean {
+  const params = new URLSearchParams(window.location.search)
+  return params.get('window') === 'widget'
+}
+
 export default function App(): React.ReactElement {
-  const [view, setView] = useState<AppView>('quota')
+  const [windowMode] = useState<'main' | 'widget'>(() =>
+    isWidgetWindowMode() ? 'widget' : 'main'
+  )
+  const [section, setSection] = useState<MainSection>('quota')
   const [quotaState, setQuotaState] = useState<QuotaState>(INITIAL_QUOTA_STATE)
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(getInitialResolvedTheme)
   const [appInfo, setAppInfo] = useState({ version: '0.1.0', platform: 'win32' })
   const [nowMs, setNowMs] = useState(() => Date.now())
-  const containerRef = useRef<HTMLDivElement | null>(null)
 
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', resolvedTheme === 'dark')
@@ -54,7 +61,7 @@ export default function App(): React.ReactElement {
     const unsubQuota = window.agyDesk.onQuotaStateChanged((next) => setQuotaState(next))
     const unsubSettings = window.agyDesk.onSettingsChanged((next) => setSettings(next))
     const unsubTheme = window.agyDesk.onThemeChanged((next) => setResolvedTheme(next))
-    const unsubNav = window.agyDesk.onNavigate((targetView) => setView(targetView))
+    const unsubNav = window.agyDesk.onNavigateMain((target) => setSection(target))
 
     return () => {
       active = false
@@ -65,31 +72,13 @@ export default function App(): React.ReactElement {
     }
   }, [])
 
-  // Local 1-second ticker for live reset countdown & cooldown indicator (zero CLI calls)
+  // Local 1-second ticker for live reset countdown & next auto-refresh display (zero CLI calls)
   useEffect(() => {
     const id = window.setInterval(() => {
       setNowMs(Date.now())
     }, 1000)
     return () => window.clearInterval(id)
   }, [])
-
-  // Sync frameless window height snugly to rendered content
-  useLayoutEffect(() => {
-    const el = containerRef.current
-    if (!el) return
-
-    const syncHeight = (): void => {
-      const rect = el.getBoundingClientRect()
-      if (rect.height > 0) {
-        void window.agyDesk.setContentHeight(Math.ceil(rect.height), view)
-      }
-    }
-
-    syncHeight()
-    const observer = new ResizeObserver(() => syncHeight())
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [view, settings.collapsed, settings.floatingMode, quotaState.snapshot, quotaState.error])
 
   const handleRefresh = (): void => {
     void window.agyDesk.refreshQuota()
@@ -103,29 +92,32 @@ export default function App(): React.ReactElement {
     void window.agyDesk.updateSettings(patch)
   }
 
+  if (windowMode === 'widget') {
+    return (
+      <FloatingWidget
+        quotaState={quotaState}
+        settings={settings}
+        nowMs={nowMs}
+        onRefresh={handleRefresh}
+        onUpdateSettings={handleUpdateSettings}
+        onOpenMain={() => void window.agyDesk.showMainWindow('quota')}
+      />
+    )
+  }
+
   return (
-    <div ref={containerRef} className="w-full bg-[#f3f5f9] dark:bg-[#0e1117]">
-      {view === 'quota' ? (
-        <QuotaModule
-          quotaState={quotaState}
-          settings={settings}
-          nowMs={nowMs}
-          onRefresh={handleRefresh}
-          onUpdateSettings={handleUpdateSettings}
-          onOpenSettings={() => setView('settings')}
-          onHideWindow={() => void window.agyDesk.hideWindow()}
-        />
-      ) : (
-        <SettingsModule
-          settings={settings}
-          resolvedTheme={resolvedTheme}
-          appVersion={appInfo.version}
-          platform={appInfo.platform}
-          onUpdateSettings={handleUpdateSettings}
-          onBack={() => setView('quota')}
-          onQuit={() => void window.agyDesk.quitApp()}
-        />
-      )}
-    </div>
+    <MainWorkbench
+      section={section}
+      quotaState={quotaState}
+      settings={settings}
+      resolvedTheme={resolvedTheme}
+      appVersion={appInfo.version}
+      platform={appInfo.platform}
+      nowMs={nowMs}
+      onSelectSection={setSection}
+      onRefresh={handleRefresh}
+      onUpdateSettings={handleUpdateSettings}
+      onQuit={() => void window.agyDesk.quitApp()}
+    />
   )
 }

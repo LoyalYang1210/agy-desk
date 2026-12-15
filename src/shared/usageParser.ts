@@ -1,8 +1,10 @@
 import type {
   QuotaBucket,
   QuotaGroup,
+  QuotaProviderSnapshot,
   QuotaSeverity,
   QuotaSnapshot,
+  QuotaVendor,
   RawAgyUsageResponse,
   RawUsageBucket,
   RawUsageGroup
@@ -28,6 +30,31 @@ export function extractModelsFromDescription(description?: string): string[] {
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean)
+}
+
+export function inferVendors(groupName: string, models: string[]): QuotaVendor[] {
+  const found = new Set<QuotaVendor>()
+  const inspectText = (text: string): void => {
+    const lower = text.toLowerCase()
+    if (lower.includes('gemini') || lower.includes('orchestrator')) found.add('Google')
+    if (lower.includes('claude')) found.add('Anthropic')
+    if (lower.includes('gpt') || lower.includes('openai') || /\bo[134]\b/.test(lower)) {
+      found.add('OpenAI')
+    }
+  }
+
+  if (models.length > 0) {
+    for (const model of models) {
+      inspectText(model)
+    }
+  }
+  if (found.size === 0) {
+    inspectText(groupName)
+  }
+  if (found.size === 0) {
+    found.add('Other')
+  }
+  return Array.from(found)
 }
 
 export function toShortGroupName(name: string): string {
@@ -62,18 +89,23 @@ function normalizeBucket(raw: RawUsageBucket): QuotaBucket {
   }
 }
 
-function normalizeGroup(raw: RawUsageGroup, index: number): QuotaGroup {
+function normalizeGroup(raw: RawUsageGroup, index: number, providerId: string): QuotaGroup {
   const buckets = (raw.buckets ?? []).map(normalizeBucket)
   const fiveHourBucket = buckets.find((b) => b.window === '5h') ?? null
   const weeklyBucket = buckets.find((b) => b.window === 'weekly') ?? null
   const name = raw.name || `Model Group ${index + 1}`
+  const models = extractModelsFromDescription(raw.description)
+  const slug =
+    name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `group-${index}`
 
   return {
-    id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `group-${index}`,
+    id: `${providerId}:${slug}`,
+    providerId,
     name,
     shortName: toShortGroupName(name),
+    vendors: inferVendors(name, models),
     description: raw.description ?? '',
-    models: extractModelsFromDescription(raw.description),
+    models,
     fiveHourBucket,
     weeklyBucket,
     buckets
@@ -114,11 +146,35 @@ export function parseAgyUsageOutput(
     throw new Error('未在 agy usage 输出中找到模型配额分组数据（请确认已使用 Google 账号登录 agy）')
   }
 
+  const providerId = 'antigravity'
+  const groups = rawGroups.map((g, i) => normalizeGroup(g, i, providerId))
+  const description = parsed.command?.data?.description ?? ''
+
+  const providers: QuotaProviderSnapshot[] = [
+    {
+      id: providerId,
+      name: 'Antigravity',
+      sourceBadge: '官方 CLI · 零 Token',
+      description,
+      groups
+    }
+  ]
+
   return {
     fetchedAt: fetchedAt.toISOString(),
-    description: parsed.command?.data?.description ?? '',
-    groups: rawGroups.map(normalizeGroup)
+    description,
+    providers,
+    groups
   }
+}
+
+export function filterPinnedGroups(
+  groups: QuotaGroup[],
+  pinnedGroupIds: string[] | null
+): QuotaGroup[] {
+  if (pinnedGroupIds === null) return groups
+  const set = new Set(pinnedGroupIds)
+  return groups.filter((group) => set.has(group.id))
 }
 
 export function formatPercent(fraction: number, decimals = 1): string {
@@ -215,11 +271,15 @@ export function formatResetCountdown(
 
 export function buildTrayTooltip(snapshot: QuotaSnapshot | null, error?: string | null): string {
   if (!snapshot) {
-    return error ? `agy-desk · 刷新异常` : 'agy-desk · Antigravity 配额看板'
+    return error ? `agy-desk · 刷新异常` : 'agy-desk · Antigravity 桌面工作台'
   }
   const lines = snapshot.groups.map((group) => {
-    const fiveH = group.fiveHourBucket ? `5h ${formatPercent(group.fiveHourBucket.remainingFraction)}` : ''
-    const weekly = group.weeklyBucket ? `周 ${formatPercent(group.weeklyBucket.remainingFraction)}` : ''
+    const fiveH = group.fiveHourBucket
+      ? `5h ${formatPercent(group.fiveHourBucket.remainingFraction)}`
+      : ''
+    const weekly = group.weeklyBucket
+      ? `周 ${formatPercent(group.weeklyBucket.remainingFraction)}`
+      : ''
     const summary = [fiveH, weekly].filter(Boolean).join(' / ')
     return `${group.shortName}: ${summary}`
   })

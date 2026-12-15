@@ -17,7 +17,7 @@ let usageService: AgyUsageService | null = null
 let hotkeyService: HotkeyService | null = null
 
 app.on('second-instance', () => {
-  windowManager?.showWindow()
+  windowManager?.showMainWindow()
 })
 
 app.whenReady().then(() => {
@@ -26,30 +26,39 @@ app.whenReady().then(() => {
 
   usageService = new AgyUsageService(initialSettings)
 
-  windowManager = new WindowManager(initialSettings, (pos) => {
-    settingsService.update({ windowPosition: pos })
-  })
-
   const quitApp = (): void => {
-    windowManager?.setQuitting(true)
     usageService?.stop()
     hotkeyService?.dispose()
     trayService?.destroy()
+    windowManager?.destroyAllWindows()
     app.quit()
   }
 
+  windowManager = new WindowManager(initialSettings, {
+    onMainBoundsSaved: (bounds) => settingsService.update({ mainWindowBounds: bounds }),
+    onWidgetPositionSaved: (pos) => settingsService.update({ floatingPosition: pos }),
+    onRequestQuit: quitApp
+  })
+
   trayService = new TrayService(initialSettings, usageService.getState(), {
-    onToggleWindow: (bounds) => windowManager?.toggleVisibility(bounds),
+    onOpenMain: () => windowManager?.showMainWindow(),
     onRefreshNow: () => void usageService?.refresh(),
-    onToggleFloatingMode: (floatingMode) => settingsService.update({ floatingMode }),
-    onToggleAlwaysOnTop: (alwaysOnTop) => settingsService.update({ alwaysOnTop }),
-    onToggleCollapsed: (collapsed) => settingsService.update({ collapsed }),
-    onOpenSettings: (bounds) => windowManager?.navigate('settings', bounds),
+    onToggleFloatingWidget: (floatingWidgetEnabled) =>
+      settingsService.update({ floatingWidgetEnabled }),
+    onToggleFloatingAlwaysOnTop: (floatingAlwaysOnTop) =>
+      settingsService.update({ floatingAlwaysOnTop }),
+    onToggleFloatingCollapsed: (floatingCollapsed) =>
+      settingsService.update({ floatingCollapsed }),
+    onOpenSettings: () => windowManager?.showMainWindow('settings'),
     onQuit: quitApp
   })
 
   hotkeyService = new HotkeyService({
-    onToggleWindow: () => windowManager?.toggleVisibility(),
+    onToggleMain: () => windowManager?.toggleMainWindow(),
+    onToggleWidget: () => {
+      const current = settingsService.get().floatingWidgetEnabled
+      settingsService.update({ floatingWidgetEnabled: !current })
+    },
     onRefreshQuota: () => void usageService?.refresh()
   })
 
@@ -78,14 +87,14 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', () => usageService?.setSystemLocked(false))
   nativeTheme.on('updated', () => windowManager?.applyResolvedTheme())
 
-  windowManager.createWindow()
+  windowManager.initWindows()
   trayService.init()
   hotkeyService.applySettings(initialSettings)
   usageService.start()
 })
 
 app.on('window-all-closed', () => {
-  // Keep running in system tray across platforms
+  // Keep running in system tray unless user explicitly quits
 })
 
 app.on('before-quit', () => {

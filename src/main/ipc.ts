@@ -1,5 +1,5 @@
 import { app, ipcMain } from 'electron'
-import type { AppSettings } from '../shared/types'
+import type { AppSettings, MainSection } from '../shared/types'
 import { detectAgyExecutable, type AgyUsageService } from './services/agyUsageService'
 import type { SettingsService } from './services/settingsService'
 import type { WindowManager } from './services/windowManager'
@@ -23,12 +23,24 @@ export function registerIpcHandlers({
   ipcMain.handle('agy-desk:update-settings', (_event, patch: Partial<AppSettings>) =>
     settingsService.update(patch)
   )
-  ipcMain.handle('agy-desk:set-content-height', (_event, height: number, view?: 'quota' | 'settings') => {
-    windowManager.setContentHeight(height, view)
+  ipcMain.handle('agy-desk:set-widget-content-height', (_event, height: number) => {
+    windowManager.setWidgetContentHeight(height)
   })
-  ipcMain.handle('agy-desk:hide-window', () => {
-    windowManager.hideWindow()
+  ipcMain.handle('agy-desk:show-main-window', (_event, section?: MainSection) => {
+    windowManager.showMainWindow(section)
   })
+  ipcMain.handle('agy-desk:minimize-main-window', () => {
+    windowManager.minimizeMainWindow()
+  })
+  ipcMain.handle('agy-desk:toggle-maximize-main-window', () =>
+    windowManager.toggleMaximizeMainWindow()
+  )
+  ipcMain.handle('agy-desk:close-main-window', () => {
+    windowManager.closeMainWindow()
+  })
+  ipcMain.handle('agy-desk:is-main-window-maximized', () =>
+    windowManager.isMainWindowMaximized()
+  )
   ipcMain.handle('agy-desk:quit-app', () => {
     onQuit()
   })

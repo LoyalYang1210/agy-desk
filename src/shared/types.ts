@@ -1,8 +1,10 @@
 export type QuotaSeverity = 'healthy' | 'warning' | 'critical'
+export type QuotaVendor = 'Google' | 'Anthropic' | 'OpenAI' | 'Other'
 export type RefreshMode = 'auto' | 'manual'
-export type AppView = 'quota' | 'settings'
+export type MainSection = 'quota' | 'settings'
 export type ThemePreference = 'system' | 'light' | 'dark'
 export type ResolvedTheme = 'light' | 'dark'
+export type CloseMainBehavior = 'tray' | 'quit'
 
 export interface RawUsageBucket {
   id: string
@@ -56,8 +58,10 @@ export interface QuotaBucket {
 
 export interface QuotaGroup {
   id: string
+  providerId: string
   name: string
   shortName: string
+  vendors: QuotaVendor[]
   description: string
   models: string[]
   fiveHourBucket: QuotaBucket | null
@@ -65,9 +69,18 @@ export interface QuotaGroup {
   buckets: QuotaBucket[]
 }
 
+export interface QuotaProviderSnapshot {
+  id: string
+  name: string
+  sourceBadge: string
+  description: string
+  groups: QuotaGroup[]
+}
+
 export interface QuotaSnapshot {
   fetchedAt: string
   description: string
+  providers: QuotaProviderSnapshot[]
   groups: QuotaGroup[]
 }
 
@@ -86,36 +99,51 @@ export interface WindowPosition {
   y: number
 }
 
+export interface WindowBounds {
+  x?: number
+  y?: number
+  width: number
+  height: number
+}
+
 export interface AppSettings {
   theme: ThemePreference
-  floatingMode: boolean
-  alwaysOnTop: boolean
-  collapsed: boolean
+  closeMainBehavior: CloseMainBehavior
+  floatingWidgetEnabled: boolean
+  floatingAlwaysOnTop: boolean
+  floatingCollapsed: boolean
+  floatingPinnedGroupIds: string[] | null
+  floatingPosition: WindowPosition | null
+  mainWindowBounds: WindowBounds | null
   refreshMode: RefreshMode
   refreshIntervalMinutes: number
   pauseWhenLocked: boolean
   hotkeysEnabled: boolean
-  toggleHotkey: string
+  toggleMainHotkey: string
+  toggleWidgetHotkey: string
   refreshHotkey: string
   agyPath: string
   launchAtStartup: boolean
-  windowPosition: WindowPosition | null
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
-  floatingMode: true,
-  alwaysOnTop: true,
-  collapsed: false,
+  closeMainBehavior: 'tray',
+  floatingWidgetEnabled: false,
+  floatingAlwaysOnTop: true,
+  floatingCollapsed: false,
+  floatingPinnedGroupIds: null,
+  floatingPosition: null,
+  mainWindowBounds: null,
   refreshMode: 'auto',
   refreshIntervalMinutes: 5,
   pauseWhenLocked: true,
   hotkeysEnabled: true,
-  toggleHotkey: 'CommandOrControl+Alt+U',
+  toggleMainHotkey: 'CommandOrControl+Alt+U',
+  toggleWidgetHotkey: 'CommandOrControl+Alt+F',
   refreshHotkey: 'CommandOrControl+Alt+R',
   agyPath: '',
-  launchAtStartup: false,
-  windowPosition: null
+  launchAtStartup: false
 }
 
 export const ALLOWED_REFRESH_INTERVALS = [2, 3, 5, 10, 15, 30] as const
@@ -125,8 +153,12 @@ export interface AgyDeskApi {
   refreshQuota: () => Promise<QuotaState>
   getSettings: () => Promise<AppSettings>
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
-  setContentHeight: (height: number, view?: AppView) => Promise<void>
-  hideWindow: () => Promise<void>
+  setWidgetContentHeight: (height: number) => Promise<void>
+  showMainWindow: (section?: MainSection) => Promise<void>
+  minimizeMainWindow: () => Promise<void>
+  toggleMaximizeMainWindow: () => Promise<boolean>
+  closeMainWindow: () => Promise<void>
+  isMainWindowMaximized: () => Promise<boolean>
   quitApp: () => Promise<void>
   detectAgyPath: () => Promise<{ found: boolean; path: string | null }>
   getAppInfo: () => Promise<{ version: string; platform: string }>
@@ -134,5 +166,6 @@ export interface AgyDeskApi {
   onQuotaStateChanged: (callback: (state: QuotaState) => void) => () => void
   onSettingsChanged: (callback: (settings: AppSettings) => void) => () => void
   onThemeChanged: (callback: (theme: ResolvedTheme) => void) => () => void
-  onNavigate: (callback: (view: AppView) => void) => () => void
+  onNavigateMain: (callback: (section: MainSection) => void) => () => void
+  onMainWindowMaximizedChanged: (callback: (maximized: boolean) => void) => () => void
 }

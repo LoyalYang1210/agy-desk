@@ -1,5 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AgyDeskApi, AppSettings, AppView, QuotaState, ResolvedTheme } from '../shared/types'
+import type {
+  AgyDeskApi,
+  AppSettings,
+  MainSection,
+  QuotaState,
+  ResolvedTheme
+} from '../shared/types'
 
 const api: AgyDeskApi = {
   getQuotaState: () => ipcRenderer.invoke('agy-desk:get-quota-state'),
@@ -7,9 +13,14 @@ const api: AgyDeskApi = {
   getSettings: () => ipcRenderer.invoke('agy-desk:get-settings'),
   updateSettings: (patch: Partial<AppSettings>) =>
     ipcRenderer.invoke('agy-desk:update-settings', patch),
-  setContentHeight: (height: number, view?: AppView) =>
-    ipcRenderer.invoke('agy-desk:set-content-height', height, view),
-  hideWindow: () => ipcRenderer.invoke('agy-desk:hide-window'),
+  setWidgetContentHeight: (height: number) =>
+    ipcRenderer.invoke('agy-desk:set-widget-content-height', height),
+  showMainWindow: (section?: MainSection) =>
+    ipcRenderer.invoke('agy-desk:show-main-window', section),
+  minimizeMainWindow: () => ipcRenderer.invoke('agy-desk:minimize-main-window'),
+  toggleMaximizeMainWindow: () => ipcRenderer.invoke('agy-desk:toggle-maximize-main-window'),
+  closeMainWindow: () => ipcRenderer.invoke('agy-desk:close-main-window'),
+  isMainWindowMaximized: () => ipcRenderer.invoke('agy-desk:is-main-window-maximized'),
   quitApp: () => ipcRenderer.invoke('agy-desk:quit-app'),
   detectAgyPath: () => ipcRenderer.invoke('agy-desk:detect-agy-path'),
   getAppInfo: () => ipcRenderer.invoke('agy-desk:get-app-info'),
@@ -32,10 +43,17 @@ const api: AgyDeskApi = {
     ipcRenderer.on('agy-desk:theme', handler)
     return () => ipcRenderer.removeListener('agy-desk:theme', handler)
   },
-  onNavigate: (callback: (view: AppView) => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, view: AppView): void => callback(view)
-    ipcRenderer.on('agy-desk:navigate', handler)
-    return () => ipcRenderer.removeListener('agy-desk:navigate', handler)
+  onNavigateMain: (callback: (section: MainSection) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, section: MainSection): void =>
+      callback(section)
+    ipcRenderer.on('agy-desk:navigate-main', handler)
+    return () => ipcRenderer.removeListener('agy-desk:navigate-main', handler)
+  },
+  onMainWindowMaximizedChanged: (callback: (maximized: boolean) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, maximized: boolean): void =>
+      callback(maximized)
+    ipcRenderer.on('agy-desk:main-maximized', handler)
+    return () => ipcRenderer.removeListener('agy-desk:main-maximized', handler)
   }
 }
 

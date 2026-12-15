@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildTrayTooltip,
+  filterPinnedGroups,
   formatPercent,
   formatResetCountdown,
   parseAgyUsageOutput
@@ -72,15 +73,20 @@ const REAL_SAMPLE_JSON = JSON.stringify({
 })
 
 describe('usageParser', () => {
-  it('parses real agy usage --json output accurately', () => {
+  it('parses real agy usage --json output with provider & vendor metadata', () => {
     const fixedDate = new Date('2026-12-11T01:47:00Z')
     const snapshot = parseAgyUsageOutput(REAL_SAMPLE_JSON, fixedDate)
 
     expect(snapshot.fetchedAt).toBe('2026-12-11T01:47:00.000Z')
+    expect(snapshot.providers).toHaveLength(1)
+    expect(snapshot.providers[0].id).toBe('antigravity')
+    expect(snapshot.providers[0].name).toBe('Antigravity')
     expect(snapshot.groups).toHaveLength(2)
 
     const gemini = snapshot.groups[0]
+    expect(gemini.id).toBe('antigravity:gemini-models')
     expect(gemini.shortName).toBe('Gemini')
+    expect(gemini.vendors).toEqual(['Google'])
     expect(gemini.models).toEqual([
       'Gemini 4 Neon',
       'Gemini 4 Carbon',
@@ -95,11 +101,20 @@ describe('usageParser', () => {
     expect(gemini.weeklyBucket?.remainingPercent).toBe(98.68)
 
     const claude = snapshot.groups[1]
+    expect(claude.id).toBe('antigravity:claude-and-gpt-models')
     expect(claude.shortName).toBe('Claude / GPT')
+    expect(claude.vendors).toEqual(['Anthropic'])
     expect(claude.models).toEqual(['Claude Opus 5.5', 'Claude Sonnet 5.5'])
     expect(claude.fiveHourBucket?.remainingFraction).toBe(1)
     expect(claude.fiveHourBucket?.resetTime).toBeNull()
     expect(claude.weeklyBucket?.resetTime).toBeNull()
+  })
+
+  it('filters pinned groups cleanly for the floating widget', () => {
+    const snapshot = parseAgyUsageOutput(REAL_SAMPLE_JSON)
+    expect(filterPinnedGroups(snapshot.groups, null)).toHaveLength(2)
+    expect(filterPinnedGroups(snapshot.groups, ['antigravity:gemini-models'])).toHaveLength(1)
+    expect(filterPinnedGroups(snapshot.groups, [])).toHaveLength(0)
   })
 
   it('handles warning and critical severities', () => {
