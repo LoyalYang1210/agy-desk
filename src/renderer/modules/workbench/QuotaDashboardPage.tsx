@@ -15,8 +15,7 @@ import { filterPinnedGroups, formatPercent, formatResetCountdown } from '@shared
 import {
   formatClockTime,
   formatNextRefreshCountdown,
-  severityStyles,
-  vendorBadgeClass
+  severityStyles
 } from '../../components/QuotaCardShared'
 
 interface QuotaDashboardPageProps {
@@ -92,29 +91,16 @@ function DashboardGroupCard({
 
   return (
     <div className="rounded-2xl border border-[#dce3ee] dark:border-[#283144] bg-[#ffffff] dark:bg-[#191f2c] p-4 flex flex-col gap-3.5">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 space-y-1.5">
-          <div className="flex items-center gap-2 min-w-0">
-            {isGoogle ? (
-              <Sparkles className="h-4 w-4 shrink-0 text-sky-500 dark:text-sky-400" />
-            ) : (
-              <Cpu className="h-4 w-4 shrink-0 text-orange-500 dark:text-orange-400" />
-            )}
-            <h3 className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {group.name}
-            </h3>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {group.vendors.map((vendor) => (
-              <span
-                key={vendor}
-                className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide ${vendorBadgeClass(vendor)}`}
-              >
-                {vendor}
-              </span>
-            ))}
-          </div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          {isGoogle ? (
+            <Sparkles className="h-4 w-4 shrink-0 text-sky-500 dark:text-sky-400" />
+          ) : (
+            <Cpu className="h-4 w-4 shrink-0 text-orange-500 dark:text-orange-400" />
+          )}
+          <h3 className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+            {group.name}
+          </h3>
         </div>
 
         <button
@@ -232,7 +218,7 @@ export function QuotaDashboardPage({
             模型用量
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            按来源渠道聚合展示各模型剩余额度、厂商归属与重置倒计时
+            按来源渠道聚合展示各模型组剩余额度与重置倒计时
           </p>
         </div>
 

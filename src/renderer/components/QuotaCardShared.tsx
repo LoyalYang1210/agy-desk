@@ -1,4 +1,4 @@
-import type { QuotaSeverity, QuotaVendor } from '@shared/types'
+import type { QuotaSeverity } from '@shared/types'
 
 export function severityStyles(severity: QuotaSeverity): {
   bar: string
@@ -24,19 +24,6 @@ export function severityStyles(severity: QuotaSeverity): {
         dot: 'bg-rose-500 dark:bg-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.55)]',
         text: 'text-rose-600 dark:text-rose-300'
       }
-  }
-}
-
-export function vendorBadgeClass(vendor: QuotaVendor): string {
-  switch (vendor) {
-    case 'Google':
-      return 'border-sky-500/30 bg-[#e0f2fe] dark:bg-[#132a3e] text-sky-700 dark:text-sky-300'
-    case 'Anthropic':
-      return 'border-orange-500/30 bg-[#ffedd5] dark:bg-[#332014] text-orange-700 dark:text-orange-300'
-    case 'OpenAI':
-      return 'border-emerald-500/30 bg-[#dcfce7] dark:bg-[#132d23] text-emerald-700 dark:text-emerald-300'
-    default:
-      return 'border-slate-400/30 bg-[#eef2f7] dark:bg-[#222a3b] text-slate-700 dark:text-slate-300'
   }
 }
 

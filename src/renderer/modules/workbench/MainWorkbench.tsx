@@ -5,7 +5,6 @@ import {
   Minus,
   PictureInPicture2,
   Settings,
-  ShieldCheck,
   Sparkles,
   Square,
   X
@@ -78,10 +77,6 @@ export function MainWorkbench({
           </div>
           <span className="text-[13px] font-bold tracking-tight text-slate-900 dark:text-slate-100">
             agy-desk
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-600/30 dark:border-emerald-500/35 bg-[#e8f8f0] dark:bg-[#122621] px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-            <ShieldCheck className="h-2.5 w-2.5" />
-            官方 CLI · 零风控
           </span>
         </div>
 

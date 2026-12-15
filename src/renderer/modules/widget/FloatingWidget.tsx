@@ -7,7 +7,6 @@ import {
   Pin,
   PinOff,
   RefreshCw,
-  ShieldCheck,
   Sparkles
 } from 'lucide-react'
 import type { AppSettings, QuotaBucket, QuotaGroup, QuotaState } from '@shared/types'
@@ -15,8 +14,7 @@ import { filterPinnedGroups, formatPercent, formatResetCountdown } from '@shared
 import {
   formatClockTime,
   formatNextRefreshCountdown,
-  severityStyles,
-  vendorBadgeClass
+  severityStyles
 } from '../../components/QuotaCardShared'
 
 interface FloatingWidgetProps {
@@ -88,28 +86,15 @@ function WidgetGroupCard({
 
   return (
     <div className="rounded-xl border border-[#dce3ee] dark:border-[#283144] bg-[#ffffff] dark:bg-[#191f2c] p-3 space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          {isGoogle ? (
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-400" />
-          ) : (
-            <Cpu className="h-3.5 w-3.5 shrink-0 text-orange-500 dark:text-orange-400" />
-          )}
-          <span className="truncate text-[13px] font-semibold text-slate-900 dark:text-slate-100">
-            {group.name}
-          </span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          {group.vendors.map((vendor) => (
-            <span
-              key={vendor}
-              className={`rounded border px-1.5 py-0.2 text-[9.5px] font-semibold ${vendorBadgeClass(vendor)}`}
-            >
-              {vendor}
-            </span>
-          ))}
-        </div>
+      <div className="flex items-center gap-1.5 min-w-0">
+        {isGoogle ? (
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-400" />
+        ) : (
+          <Cpu className="h-3.5 w-3.5 shrink-0 text-orange-500 dark:text-orange-400" />
+        )}
+        <span className="truncate text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+          {group.name}
+        </span>
       </div>
 
       {group.models.length > 0 && (
@@ -312,15 +297,9 @@ export function FloatingWidget({
           <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-emerald-500/35 bg-[#e8f8f0] dark:bg-[#162724]">
             <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
           </div>
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[13px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-              agy-desk
-            </span>
-            <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-600/30 dark:border-emerald-500/35 bg-[#e8f8f0] dark:bg-[#122621] px-1.5 py-0.5 text-[9px] font-medium text-emerald-700 dark:text-emerald-300">
-              <ShieldCheck className="h-2.5 w-2.5" />
-              官方CLI
-            </span>
-          </div>
+          <span className="truncate text-[13px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            agy-desk
+          </span>
         </div>
 
         {/* Strictly 3 buttons: Refresh / Pin / Collapse */}

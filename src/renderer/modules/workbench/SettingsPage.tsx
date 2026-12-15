@@ -17,7 +17,6 @@ import {
   type ThemePreference
 } from '@shared/types'
 import { filterPinnedGroups } from '@shared/usageParser'
-import { vendorBadgeClass } from '../../components/QuotaCardShared'
 
 interface SettingsPageProps {
   settings: AppSettings
@@ -223,33 +222,21 @@ export function SettingsPage({
                 return (
                   <label
                     key={group.id}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 cursor-pointer transition ${
+                    className={`flex items-center gap-2 rounded-xl border px-3 py-2 cursor-pointer transition ${
                       checked
                         ? 'border-emerald-500/40 bg-[#ecfdf5] dark:bg-[#132922]'
                         : 'border-[#dce3ee] dark:border-[#283144] bg-[#f8fafc] dark:bg-[#141923]'
                     }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => handleTogglePinnedGroup(group.id)}
-                        className="accent-emerald-600 h-3.5 w-3.5 shrink-0"
-                      />
-                      <span className="truncate text-xs font-medium text-slate-800 dark:text-slate-200">
-                        {group.name}
-                      </span>
-                    </div>
-                    <div className="flex gap-1 shrink-0">
-                      {group.vendors.map((v) => (
-                        <span
-                          key={v}
-                          className={`rounded border px-1 py-0.2 text-[9.5px] font-medium ${vendorBadgeClass(v)}`}
-                        >
-                          {v}
-                        </span>
-                      ))}
-                    </div>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => handleTogglePinnedGroup(group.id)}
+                      className="accent-emerald-600 h-3.5 w-3.5 shrink-0"
+                    />
+                    <span className="truncate text-xs font-medium text-slate-800 dark:text-slate-200">
+                      {group.name}
+                    </span>
                   </label>
                 )
               })}
