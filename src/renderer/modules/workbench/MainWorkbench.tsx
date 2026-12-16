@@ -177,22 +177,35 @@ export function MainWorkbench({
 
             <div className="flex items-center justify-between px-1 text-[10.5px] text-slate-400 dark:text-slate-500">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
-                    quotaState.loading
-                      ? 'bg-sky-500 animate-pulse'
-                      : quotaState.error
-                        ? 'bg-rose-500'
-                        : 'bg-emerald-500'
-                  }`}
-                />
-                <span className="truncate">
-                  {quotaState.loading
-                    ? '同步中...'
-                    : quotaState.snapshot
-                      ? formatClockTime(quotaState.snapshot.fetchedAt)
-                      : '未同步'}
-                </span>
+                {(() => {
+                  const anyEnabled = Boolean(
+                    settings.enabledProviders?.antigravity || settings.enabledProviders?.codex
+                  )
+                  return (
+                    <>
+                      <span
+                        className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                          !anyEnabled
+                            ? 'bg-slate-400'
+                            : quotaState.loading
+                              ? 'bg-sky-500 animate-pulse'
+                              : quotaState.error
+                                ? 'bg-rose-500'
+                                : 'bg-emerald-500'
+                        }`}
+                      />
+                      <span className="truncate">
+                        {!anyEnabled
+                          ? '查询已停用'
+                          : quotaState.loading
+                            ? '同步中...'
+                            : quotaState.snapshot
+                              ? formatClockTime(quotaState.snapshot.fetchedAt)
+                              : '未同步'}
+                      </span>
+                    </>
+                  )
+                })()}
               </div>
               <span className="font-mono">v{appVersion}</span>
             </div>

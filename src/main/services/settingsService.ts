@@ -64,6 +64,7 @@ export class SettingsService {
     merged.hotkeysEnabled = Boolean(merged.hotkeysEnabled)
     merged.launchAtStartup = Boolean(merged.launchAtStartup)
     merged.agyPath = typeof merged.agyPath === 'string' ? merged.agyPath.trim() : ''
+    merged.codexPath = typeof merged.codexPath === 'string' ? merged.codexPath.trim() : ''
 
     merged.toggleMainHotkey =
       typeof merged.toggleMainHotkey === 'string' && merged.toggleMainHotkey.trim()
@@ -103,9 +104,21 @@ export class SettingsService {
       }
     }
 
+    const enabledProviders: Record<string, boolean> = {
+      ...DEFAULT_SETTINGS.enabledProviders
+    }
+    if (raw.enabledProviders && typeof raw.enabledProviders === 'object') {
+      for (const [key, val] of Object.entries(raw.enabledProviders)) {
+        if (typeof val === 'boolean') {
+          enabledProviders[key] = val
+        }
+      }
+    }
+
     return {
       theme: merged.theme,
       closeMainBehavior: merged.closeMainBehavior,
+      enabledProviders,
       floatingWidgetEnabled: merged.floatingWidgetEnabled,
       floatingAlwaysOnTop: merged.floatingAlwaysOnTop,
       floatingCollapsed: merged.floatingCollapsed,
@@ -120,6 +133,7 @@ export class SettingsService {
       toggleWidgetHotkey: merged.toggleWidgetHotkey,
       refreshHotkey: merged.refreshHotkey,
       agyPath: merged.agyPath,
+      codexPath: merged.codexPath,
       launchAtStartup: merged.launchAtStartup
     }
   }

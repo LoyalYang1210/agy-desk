@@ -12,6 +12,7 @@ import {
 import {
   ALLOWED_REFRESH_INTERVALS,
   type AppSettings,
+  type DetectAgyResult,
   type QuotaGroup,
   type ResolvedTheme,
   type ThemePreference
@@ -93,9 +94,11 @@ export function SettingsPage({
   onQuit
 }: SettingsPageProps): React.ReactElement {
   const [agyPathInput, setAgyPathInput] = useState(settings.agyPath)
-  const [detectResult, setDetectResult] = useState<{ found: boolean; path: string | null } | null>(
-    null
-  )
+  const [codexPathInput, setCodexPathInput] = useState(settings.codexPath)
+  const [agyDetectResult, setAgyDetectResult] = useState<DetectAgyResult | null>(null)
+  const [codexDetectResult, setCodexDetectResult] = useState<DetectAgyResult | null>(null)
+  const [agyToggleError, setAgyToggleError] = useState<string | null>(null)
+  const [codexToggleError, setCodexToggleError] = useState<string | null>(null)
 
   const pinnedSet = useMemo(() => {
     const pinned = filterPinnedGroups(groups, settings.floatingPinnedGroupIds)
@@ -114,13 +117,57 @@ export function SettingsPage({
   }
 
   const handleSaveAgyPath = (): void => {
-    onUpdateSettings({ agyPath: agyPathInput.trim() })
+    const trimmed = agyPathInput.trim()
+    if (trimmed !== settings.agyPath) {
+      onUpdateSettings({ agyPath: trimmed })
+    }
   }
 
   const handleDetectAgy = async (): Promise<void> => {
-    onUpdateSettings({ agyPath: agyPathInput.trim() })
-    const res = await window.agyDesk.detectAgyPath()
-    setDetectResult(res)
+    const trimmed = agyPathInput.trim()
+    if (trimmed !== settings.agyPath) {
+      await window.agyDesk.updateSettings({ agyPath: trimmed })
+    }
+    const res = await window.agyDesk.detectAgyPath(trimmed)
+    setAgyDetectResult(res)
+    if (res.found) setAgyToggleError(null)
+  }
+
+  const handleToggleAntigravity = async (enabled: boolean): Promise<void> => {
+    setAgyToggleError(null)
+    const trimmed = agyPathInput.trim()
+    if (trimmed !== settings.agyPath) {
+      await window.agyDesk.updateSettings({ agyPath: trimmed })
+    }
+    const res = await window.agyDesk.setProviderEnabled('antigravity', enabled)
+    if (!res.ok && res.error) setAgyToggleError(res.error)
+  }
+
+  const handleSaveCodexPath = (): void => {
+    const trimmed = codexPathInput.trim()
+    if (trimmed !== settings.codexPath) {
+      onUpdateSettings({ codexPath: trimmed })
+    }
+  }
+
+  const handleDetectCodex = async (): Promise<void> => {
+    const trimmed = codexPathInput.trim()
+    if (trimmed !== settings.codexPath) {
+      await window.agyDesk.updateSettings({ codexPath: trimmed })
+    }
+    const res = await window.agyDesk.detectCodexPath(trimmed)
+    setCodexDetectResult(res)
+    if (res.found) setCodexToggleError(null)
+  }
+
+  const handleToggleCodex = async (enabled: boolean): Promise<void> => {
+    setCodexToggleError(null)
+    const trimmed = codexPathInput.trim()
+    if (trimmed !== settings.codexPath) {
+      await window.agyDesk.updateSettings({ codexPath: trimmed })
+    }
+    const res = await window.agyDesk.setProviderEnabled('codex', enabled)
+    if (!res.ok && res.error) setCodexToggleError(res.error)
   }
 
   const hotkeyLabel = (acc: string): string =>
@@ -136,7 +183,7 @@ export function SettingsPage({
             系统设置
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            管理主题外观、桌面悬浮窗开关与精选内容、关闭行为与安全刷新策略
+            管理主题外观、桌面悬浮窗开关与精选内容、多渠道 CLI 配置与安全刷新策略
           </p>
         </div>
         <span className="font-mono text-xs text-slate-400 dark:text-slate-500">v{appVersion}</span>
@@ -196,7 +243,7 @@ export function SettingsPage({
         />
         <ToggleRow
           label="悬浮窗折叠为极简悬浮条"
-          hint="仅紧凑展示各精选模型组的 5h 与周限额百分比"
+          hint="仅紧凑展示各精选模型组的核心剩余百分比"
           checked={settings.floatingCollapsed}
           disabled={!settings.floatingWidgetEnabled}
           onChange={(floatingCollapsed) => onUpdateSettings({ floatingCollapsed })}
@@ -365,71 +412,155 @@ export function SettingsPage({
         <div className="flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-[#ecfdf5] dark:bg-[#122420] p-2.5 text-[11px] leading-relaxed text-emerald-800 dark:text-emerald-200">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span>
-            合规承诺：本工具仅通过子进程调用官方未修改的{' '}
+            合规承诺：所有渠道均仅调用官方未修改的本地 CLI（
+            <code className="font-mono text-emerald-700 dark:text-emerald-300">agy -p /usage</code>{' '}
+            与{' '}
             <code className="font-mono text-emerald-700 dark:text-emerald-300">
-              agy usage --json
+              codex app-server
             </code>
-            ，不读取任何 OAuth 凭证、不直连 Google 后端、零 Token 消耗。
+            ），绝不读取任何 OAuth 凭证、不直连厂商后端、零 Token 消耗。
           </span>
         </div>
       </section>
 
-      {/* Shortcuts & CLI Path */}
-      <section className="rounded-2xl border border-[#dce3ee] dark:border-[#283144] bg-[#ffffff] dark:bg-[#191f2c] p-4 space-y-3">
+      {/* Providers & CLI Paths */}
+      <section className="rounded-2xl border border-[#dce3ee] dark:border-[#283144] bg-[#ffffff] dark:bg-[#191f2c] p-4 space-y-4">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          全局快捷键与 CLI 路径
+          渠道管理与 CLI 路径
         </h2>
 
-        <ToggleRow
-          label="启用全局快捷键"
-          hint={`${hotkeyLabel(settings.toggleMainHotkey)} 显隐主程序 · ${hotkeyLabel(settings.toggleWidgetHotkey)} 开关悬浮窗 · ${hotkeyLabel(settings.refreshHotkey)} 立即刷新`}
-          checked={settings.hotkeysEnabled}
-          onChange={(hotkeysEnabled) => onUpdateSettings({ hotkeysEnabled })}
-        />
-
-        <div className="space-y-1.5 pt-1">
-          <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-            agy 可执行文件路径（留空自动检测）
-          </label>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={agyPathInput}
-              onChange={(e) => setAgyPathInput(e.target.value)}
-              onBlur={handleSaveAgyPath}
-              placeholder="自动检测 PATH / LocalAppData"
-              className="min-w-0 flex-1 rounded-lg border border-[#cbd5e1] dark:border-slate-700 bg-[#f8fafc] dark:bg-[#11151f] px-3 py-1.5 font-mono text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleDetectAgy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#cbd5e1] dark:border-slate-700 bg-[#eef2f7] dark:bg-[#222a3b] px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 transition hover:bg-slate-200 dark:hover:bg-slate-700"
-            >
-              <Search className="h-3.5 w-3.5" />
-              检测路径
-            </button>
-          </div>
-          {detectResult && (
-            <div
-              className={`flex items-center gap-1.5 text-[11px] ${
-                detectResult.found
-                  ? 'text-emerald-600 dark:text-emerald-300'
-                  : 'text-rose-600 dark:text-rose-300'
-              }`}
-            >
-              {detectResult.found ? (
-                <>
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate font-mono">{detectResult.path}</span>
-                </>
-              ) : (
-                <>
-                  <XCircle className="h-3.5 w-3.5 shrink-0" />
-                  <span>未找到 agy，请确认已安装 Antigravity CLI</span>
-                </>
-              )}
+        {/* Antigravity */}
+        <div className="space-y-2.5">
+          <ToggleRow
+            label="启用 Antigravity 额度查询"
+            hint="默认关闭；开启前校验本机 agy 可执行文件，关闭后彻底停止一切调用"
+            checked={Boolean(settings.enabledProviders?.antigravity)}
+            onChange={(enabled) => void handleToggleAntigravity(enabled)}
+          />
+          {agyToggleError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-300 dark:border-rose-500/40 bg-[#fff1f2] dark:bg-[#2a151c] p-2.5 text-[11px] leading-relaxed text-rose-700 dark:text-rose-200">
+              <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500 dark:text-rose-400" />
+              <span className="break-words">{agyToggleError}</span>
             </div>
           )}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              agy 可执行文件路径（留空自动检测）
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={agyPathInput}
+                onChange={(e) => setAgyPathInput(e.target.value)}
+                onBlur={handleSaveAgyPath}
+                placeholder="自动检测 PATH / LocalAppData"
+                className="min-w-0 flex-1 rounded-lg border border-[#cbd5e1] dark:border-slate-700 bg-[#f8fafc] dark:bg-[#11151f] px-3 py-1.5 font-mono text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void handleDetectAgy()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#cbd5e1] dark:border-slate-700 bg-[#eef2f7] dark:bg-[#222a3b] px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 transition hover:bg-slate-200 dark:hover:bg-slate-700"
+              >
+                <Search className="h-3.5 w-3.5" />
+                检测路径
+              </button>
+            </div>
+            {agyDetectResult && (
+              <div
+                className={`flex items-center gap-1.5 text-[11px] ${
+                  agyDetectResult.found
+                    ? 'text-emerald-600 dark:text-emerald-300'
+                    : 'text-rose-600 dark:text-rose-300'
+                }`}
+              >
+                {agyDetectResult.found ? (
+                  <>
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate font-mono">{agyDetectResult.path}</span>
+                  </>
+                ) : (
+                  <>
+                    <XCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span className="break-words">
+                      {agyDetectResult.error || '未找到 agy，请确认已安装 Antigravity CLI'}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Codex */}
+        <div className="space-y-2.5 border-t border-[#e2e8f0] dark:border-[#252d3f] pt-3">
+          <ToggleRow
+            label="启用 Codex 额度查询"
+            hint="默认关闭；通过官方 codex app-server 本地 JSON-RPC 读取 ChatGPT / Codex 套餐配额（Free / Plus / Pro 均支持）"
+            checked={Boolean(settings.enabledProviders?.codex)}
+            onChange={(enabled) => void handleToggleCodex(enabled)}
+          />
+          {codexToggleError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-300 dark:border-rose-500/40 bg-[#fff1f2] dark:bg-[#2a151c] p-2.5 text-[11px] leading-relaxed text-rose-700 dark:text-rose-200">
+              <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500 dark:text-rose-400" />
+              <span className="break-words">{codexToggleError}</span>
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              codex 可执行文件路径（留空自动检测）
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={codexPathInput}
+                onChange={(e) => setCodexPathInput(e.target.value)}
+                onBlur={handleSaveCodexPath}
+                placeholder="自动检测 PATH / npm 全局路径"
+                className="min-w-0 flex-1 rounded-lg border border-[#cbd5e1] dark:border-slate-700 bg-[#f8fafc] dark:bg-[#11151f] px-3 py-1.5 font-mono text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void handleDetectCodex()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#cbd5e1] dark:border-slate-700 bg-[#eef2f7] dark:bg-[#222a3b] px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 transition hover:bg-slate-200 dark:hover:bg-slate-700"
+              >
+                <Search className="h-3.5 w-3.5" />
+                检测路径
+              </button>
+            </div>
+            {codexDetectResult && (
+              <div
+                className={`flex items-center gap-1.5 text-[11px] ${
+                  codexDetectResult.found
+                    ? 'text-emerald-600 dark:text-emerald-300'
+                    : 'text-rose-600 dark:text-rose-300'
+                }`}
+              >
+                {codexDetectResult.found ? (
+                  <>
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate font-mono">{codexDetectResult.path}</span>
+                  </>
+                ) : (
+                  <>
+                    <XCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span className="break-words">
+                      {codexDetectResult.error || '未找到 codex，请确认已安装 Codex CLI'}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Global Hotkeys */}
+        <div className="border-t border-[#e2e8f0] dark:border-[#252d3f] pt-2">
+          <ToggleRow
+            label="启用全局快捷键"
+            hint={`${hotkeyLabel(settings.toggleMainHotkey)} 显隐主程序 · ${hotkeyLabel(settings.toggleWidgetHotkey)} 开关悬浮窗 · ${hotkeyLabel(settings.refreshHotkey)} 立即刷新`}
+            checked={settings.hotkeysEnabled}
+            onChange={(hotkeysEnabled) => onUpdateSettings({ hotkeysEnabled })}
+          />
         </div>
       </section>
 

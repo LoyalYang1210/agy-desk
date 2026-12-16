@@ -44,10 +44,22 @@ export class TrayService {
     return candidates[0]
   }
 
+  private hasAnyEnabledProvider(): boolean {
+    const map = this.settings.enabledProviders || {}
+    return Boolean(map.antigravity || map.codex)
+  }
+
+  private getTooltipText(): string {
+    if (!this.hasAnyEnabledProvider()) {
+      return 'agy-desk · 所有额度查询渠道已停用'
+    }
+    return buildTrayTooltip(this.quotaState.snapshot, this.quotaState.error)
+  }
+
   public init(): void {
     const icon = nativeImage.createFromPath(this.resolveIconPath())
     this.tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon)
-    this.tray.setToolTip(buildTrayTooltip(this.quotaState.snapshot, this.quotaState.error))
+    this.tray.setToolTip(this.getTooltipText())
 
     this.tray.on('click', () => {
       this.handlers.onOpenMain()
@@ -58,18 +70,22 @@ export class TrayService {
 
   public updateSettings(settings: AppSettings): void {
     this.settings = settings
+    if (this.tray) {
+      this.tray.setToolTip(this.getTooltipText())
+    }
     this.rebuildMenu()
   }
 
   public updateQuotaState(state: QuotaState): void {
     this.quotaState = state
     if (this.tray) {
-      this.tray.setToolTip(buildTrayTooltip(state.snapshot, state.error))
+      this.tray.setToolTip(this.getTooltipText())
     }
   }
 
   private rebuildMenu(): void {
     if (!this.tray) return
+    const anyProviderEnabled = this.hasAnyEnabledProvider()
     const menu = Menu.buildFromTemplate([
       {
         label: '打开 agy-desk 主程序',
@@ -77,6 +93,7 @@ export class TrayService {
       },
       {
         label: '立即刷新额度',
+        enabled: anyProviderEnabled,
         click: () => this.handlers.onRefreshNow()
       },
       { type: 'separator' },

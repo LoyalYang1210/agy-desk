@@ -274,14 +274,20 @@ export function buildTrayTooltip(snapshot: QuotaSnapshot | null, error?: string 
     return error ? `agy-desk · 刷新异常` : 'agy-desk · Antigravity 桌面工作台'
   }
   const lines = snapshot.groups.map((group) => {
-    const fiveH = group.fiveHourBucket
-      ? `5h ${formatPercent(group.fiveHourBucket.remainingFraction)}`
-      : ''
-    const weekly = group.weeklyBucket
-      ? `周 ${formatPercent(group.weeklyBucket.remainingFraction)}`
-      : ''
-    const summary = [fiveH, weekly].filter(Boolean).join(' / ')
-    return `${group.shortName}: ${summary}`
+    const parts: string[] = []
+    if (group.fiveHourBucket) {
+      parts.push(`5h ${formatPercent(group.fiveHourBucket.remainingFraction)}`)
+    }
+    if (group.weeklyBucket) {
+      parts.push(`周 ${formatPercent(group.weeklyBucket.remainingFraction)}`)
+    }
+    if (parts.length === 0 && group.buckets.length > 0) {
+      for (const b of group.buckets.slice(0, 2)) {
+        const tag = b.window === 'monthly' ? '月' : b.window
+        parts.push(`${tag} ${formatPercent(b.remainingFraction)}`)
+      }
+    }
+    return `${group.shortName}: ${parts.join(' / ')}`
   })
   return `agy-desk\n${lines.join('\n')}`.slice(0, 127)
 }

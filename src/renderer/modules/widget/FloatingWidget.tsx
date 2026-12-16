@@ -7,7 +7,8 @@ import {
   Pin,
   PinOff,
   RefreshCw,
-  Sparkles
+  Sparkles,
+  Terminal
 } from 'lucide-react'
 import type { AppSettings, QuotaBucket, QuotaGroup, QuotaState } from '@shared/types'
 import { filterPinnedGroups, formatPercent, formatResetCountdown } from '@shared/usageParser'
@@ -24,6 +25,25 @@ interface FloatingWidgetProps {
   onRefresh: () => void
   onUpdateSettings: (patch: Partial<AppSettings>) => void
   onOpenMain: () => void
+}
+
+function widgetBucketLabel(bucket: QuotaBucket): string {
+  if (bucket.window === '5h') return '5h 滚动限额'
+  if (bucket.window === 'weekly') return 'Weekly 周限额'
+  if (bucket.window === 'monthly') return '30天 月度限额'
+  return bucket.name
+}
+
+function widgetCompactBucketTag(bucket: QuotaBucket): string {
+  if (bucket.window === '5h') return '5h'
+  if (bucket.window === 'weekly') return '周'
+  if (bucket.window === 'monthly') return '月'
+  return bucket.window
+}
+
+function orderedWidgetBuckets(group: QuotaGroup): QuotaBucket[] {
+  const rank = (w: string): number => (w === '5h' ? 0 : w === 'weekly' ? 1 : w === 'monthly' ? 2 : 3)
+  return [...group.buckets].sort((a, b) => rank(a.window) - rank(b.window))
 }
 
 function WidgetBucketRow({
@@ -83,11 +103,15 @@ function WidgetGroupCard({
   nowMs: number
 }): React.ReactElement {
   const isGoogle = group.vendors.includes('Google')
+  const isCodex = group.providerId === 'codex'
+  const buckets = orderedWidgetBuckets(group)
 
   return (
     <div className="rounded-xl border border-[#dce3ee] dark:border-[#283144] bg-[#ffffff] dark:bg-[#191f2c] p-3 space-y-2.5">
       <div className="flex items-center gap-1.5 min-w-0">
-        {isGoogle ? (
+        {isCodex ? (
+          <Terminal className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        ) : isGoogle ? (
           <Sparkles className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-400" />
         ) : (
           <Cpu className="h-3.5 w-3.5 shrink-0 text-orange-500 dark:text-orange-400" />
@@ -111,17 +135,14 @@ function WidgetGroupCard({
       )}
 
       <div className="space-y-2.5 pt-0.5">
-        {group.fiveHourBucket && (
-          <WidgetBucketRow label="5h 滚动限额" bucket={group.fiveHourBucket} nowMs={nowMs} />
-        )}
-        {group.weeklyBucket && (
-          <WidgetBucketRow label="Weekly 周限额" bucket={group.weeklyBucket} nowMs={nowMs} />
-        )}
-        {!group.fiveHourBucket &&
-          !group.weeklyBucket &&
-          group.buckets.map((bucket) => (
-            <WidgetBucketRow key={bucket.id} label={bucket.name} bucket={bucket} nowMs={nowMs} />
-          ))}
+        {buckets.map((bucket) => (
+          <WidgetBucketRow
+            key={bucket.id}
+            label={widgetBucketLabel(bucket)}
+            bucket={bucket}
+            nowMs={nowMs}
+          />
+        ))}
       </div>
     </div>
   )
@@ -137,20 +158,22 @@ export function FloatingWidget({
 }: FloatingWidgetProps): React.ReactElement {
   const containerRef = useRef<HTMLDivElement | null>(null)
 
+  const anyEnabled = Boolean(
+    settings.enabledProviders?.antigravity || settings.enabledProviders?.codex
+  )
   const cooldownSeconds =
     quotaState.cooldownUntil && quotaState.cooldownUntil > nowMs
       ? Math.ceil((quotaState.cooldownUntil - nowMs) / 1000)
       : 0
-  const refreshDisabled = quotaState.loading || cooldownSeconds > 0
+  const refreshDisabled = !anyEnabled || quotaState.loading || cooldownSeconds > 0
   const isCollapsed = settings.floatingCollapsed
 
-  const allGroups = quotaState.snapshot?.groups ?? []
+  const allGroups = anyEnabled ? (quotaState.snapshot?.groups ?? []) : []
   const pinnedGroups = useMemo(
     () => filterPinnedGroups(allGroups, settings.floatingPinnedGroupIds),
     [allGroups, settings.floatingPinnedGroupIds]
   )
 
-  // Sync frameless floating widget height snugly to rendered content
   useLayoutEffect(() => {
     const el = containerRef.current
     if (!el) return
@@ -166,7 +189,7 @@ export function FloatingWidget({
     const observer = new ResizeObserver(() => syncHeight())
     observer.observe(el)
     return () => observer.disconnect()
-  }, [isCollapsed, pinnedGroups.length, quotaState.snapshot, quotaState.error])
+  }, [isCollapsed, anyEnabled, pinnedGroups.length, quotaState.snapshot, quotaState.error])
 
   if (isCollapsed) {
     return (
@@ -230,16 +253,19 @@ export function FloatingWidget({
         </div>
 
         <div className="mt-1.5 flex flex-col gap-1">
-          {quotaState.error && !quotaState.snapshot ? (
+          {!anyEnabled ? (
+            <div className="py-1 text-center text-[11px] text-slate-500 dark:text-slate-400">
+              查询已停用，双击标题打开主程序开启
+            </div>
+          ) : quotaState.error && !quotaState.snapshot ? (
             <div className="truncate text-[11px] text-rose-600 dark:text-rose-300">
               {quotaState.error}
             </div>
           ) : quotaState.snapshot ? (
             pinnedGroups.length > 0 ? (
               pinnedGroups.map((group) => {
-                const fiveH = group.fiveHourBucket
-                const weekly = group.weeklyBucket
-                const primarySeverity = fiveH?.severity ?? weekly?.severity ?? 'healthy'
+                const buckets = orderedWidgetBuckets(group).slice(0, 2)
+                const primarySeverity = buckets[0]?.severity ?? 'healthy'
                 const styles = severityStyles(primarySeverity)
                 return (
                   <div
@@ -253,16 +279,11 @@ export function FloatingWidget({
                       </span>
                     </div>
                     <div className="flex items-center gap-2.5 font-mono tabular-nums">
-                      {fiveH && (
-                        <span className={severityStyles(fiveH.severity).text}>
-                          5h {formatPercent(fiveH.remainingFraction)}
+                      {buckets.map((bucket) => (
+                        <span key={bucket.id} className={severityStyles(bucket.severity).text}>
+                          {widgetCompactBucketTag(bucket)} {formatPercent(bucket.remainingFraction)}
                         </span>
-                      )}
-                      {weekly && (
-                        <span className={severityStyles(weekly.severity).text}>
-                          周 {formatPercent(weekly.remainingFraction)}
-                        </span>
-                      )}
+                      ))}
                     </div>
                   </div>
                 )
@@ -355,7 +376,7 @@ export function FloatingWidget({
 
       {/* Main Content */}
       <div className="desk-scroll max-h-[520px] overflow-y-auto bg-[#f3f5f9] dark:bg-[#0e1117] p-3 space-y-2.5">
-        {quotaState.error && (
+        {anyEnabled && quotaState.error && (
           <div className="flex items-start gap-2 rounded-xl border border-rose-300 dark:border-rose-500/40 bg-[#fff1f2] dark:bg-[#2a151c] p-2.5 text-xs text-rose-700 dark:text-rose-200">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" />
             <div className="min-w-0 flex-1 space-y-1">
@@ -372,7 +393,7 @@ export function FloatingWidget({
           </div>
         )}
 
-        {!quotaState.snapshot && quotaState.loading && (
+        {anyEnabled && !quotaState.snapshot && quotaState.loading && (
           <div className="space-y-2.5">
             {[0, 1].map((idx) => (
               <div
@@ -387,7 +408,18 @@ export function FloatingWidget({
           </div>
         )}
 
-        {quotaState.snapshot && pinnedGroups.length === 0 && (
+        {!anyEnabled && (
+          <div className="rounded-xl border border-[#dce3ee] dark:border-[#283144] bg-[#ffffff] dark:bg-[#191f2c] p-4 text-center space-y-1">
+            <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
+              额度查询已停用
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              双击左上角 agy-desk 打开主程序开启需要监控的渠道
+            </p>
+          </div>
+        )}
+
+        {anyEnabled && quotaState.snapshot && pinnedGroups.length === 0 && (
           <div className="rounded-xl border border-[#dce3ee] dark:border-[#283144] bg-[#ffffff] dark:bg-[#191f2c] p-4 text-center space-y-1">
             <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
               未选择悬浮窗展示项
@@ -408,32 +440,39 @@ export function FloatingWidget({
         <div className="flex items-center gap-1.5">
           <span
             className={`inline-block h-1.5 w-1.5 rounded-full ${
-              quotaState.loading
-                ? 'bg-sky-500 dark:bg-sky-400 animate-pulse'
-                : quotaState.error
-                  ? 'bg-rose-500 dark:bg-rose-400'
-                  : 'bg-emerald-500 dark:bg-emerald-400'
+              !anyEnabled
+                ? 'bg-slate-400'
+                : quotaState.loading
+                  ? 'bg-sky-500 dark:bg-sky-400 animate-pulse'
+                  : quotaState.error
+                    ? 'bg-rose-500 dark:bg-rose-400'
+                    : 'bg-emerald-500 dark:bg-emerald-400'
             }`}
           />
           <span>
-            {quotaState.loading
-              ? '正在同步...'
-              : quotaState.snapshot
-                ? `更新于 ${formatClockTime(quotaState.snapshot.fetchedAt)}`
-                : '尚未获取'}
+            {!anyEnabled
+              ? '渠道已停用'
+              : quotaState.loading
+                ? '正在同步...'
+                : quotaState.snapshot
+                  ? `更新于 ${formatClockTime(quotaState.snapshot.fetchedAt)}`
+                  : '尚未获取'}
           </span>
         </div>
 
         <div className="flex items-center gap-2 text-slate-400 dark:text-slate-500">
           <div className="group relative inline-flex items-center">
             <span className="cursor-default">
-              {quotaState.isSystemLocked && settings.pauseWhenLocked
-                ? '锁屏已暂停'
-                : settings.refreshMode === 'auto'
-                  ? `自动 · ${settings.refreshIntervalMinutes}分钟`
-                  : '纯手动'}
+              {!anyEnabled
+                ? '已暂停'
+                : quotaState.isSystemLocked && settings.pauseWhenLocked
+                  ? '锁屏已暂停'
+                  : settings.refreshMode === 'auto'
+                    ? `自动 · ${settings.refreshIntervalMinutes}分钟`
+                    : '纯手动'}
             </span>
-            {quotaState.nextAutoRefreshAt &&
+            {anyEnabled &&
+              quotaState.nextAutoRefreshAt &&
               settings.refreshMode === 'auto' &&
               !(quotaState.isSystemLocked && settings.pauseWhenLocked) && (
                 <div className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 whitespace-nowrap rounded-lg border border-[#cbd5e1] dark:border-[#334155] bg-[#ffffff] dark:bg-[#1e2536] px-2.5 py-1 font-mono text-[10.5px] tabular-nums text-slate-700 dark:text-slate-100 shadow-md opacity-0 transition-opacity duration-150 group-hover:opacity-100">

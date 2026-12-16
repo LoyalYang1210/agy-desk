@@ -13,6 +13,8 @@ const api: AgyDeskApi = {
   getSettings: () => ipcRenderer.invoke('agy-desk:get-settings'),
   updateSettings: (patch: Partial<AppSettings>) =>
     ipcRenderer.invoke('agy-desk:update-settings', patch),
+  setProviderEnabled: (providerId: string, enabled: boolean) =>
+    ipcRenderer.invoke('agy-desk:set-provider-enabled', providerId, enabled),
   setWidgetContentHeight: (height: number) =>
     ipcRenderer.invoke('agy-desk:set-widget-content-height', height),
   showMainWindow: (section?: MainSection) =>
@@ -22,7 +24,10 @@ const api: AgyDeskApi = {
   closeMainWindow: () => ipcRenderer.invoke('agy-desk:close-main-window'),
   isMainWindowMaximized: () => ipcRenderer.invoke('agy-desk:is-main-window-maximized'),
   quitApp: () => ipcRenderer.invoke('agy-desk:quit-app'),
-  detectAgyPath: () => ipcRenderer.invoke('agy-desk:detect-agy-path'),
+  detectAgyPath: (customPath?: string) =>
+    ipcRenderer.invoke('agy-desk:detect-agy-path', customPath),
+  detectCodexPath: (customPath?: string) =>
+    ipcRenderer.invoke('agy-desk:detect-codex-path', customPath),
   getAppInfo: () => ipcRenderer.invoke('agy-desk:get-app-info'),
   getResolvedTheme: () => ipcRenderer.invoke('agy-desk:get-resolved-theme'),
 

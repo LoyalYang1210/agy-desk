@@ -11,12 +11,14 @@ import { MainWorkbench } from './modules/workbench/MainWorkbench'
 
 const INITIAL_QUOTA_STATE: QuotaState = {
   snapshot: null,
-  loading: true,
+  loading: false,
   error: null,
+  providerErrors: {},
   cooldownUntil: null,
   isSystemLocked: false,
   nextAutoRefreshAt: null,
-  agyExecutablePath: null
+  agyExecutablePath: null,
+  codexExecutablePath: null
 }
 
 function getInitialResolvedTheme(): ResolvedTheme {

@@ -88,10 +88,12 @@ export interface QuotaState {
   snapshot: QuotaSnapshot | null
   loading: boolean
   error: string | null
+  providerErrors: Record<string, string | null>
   cooldownUntil: number | null
   isSystemLocked: boolean
   nextAutoRefreshAt: number | null
   agyExecutablePath: string | null
+  codexExecutablePath: string | null
 }
 
 export interface WindowPosition {
@@ -109,6 +111,7 @@ export interface WindowBounds {
 export interface AppSettings {
   theme: ThemePreference
   closeMainBehavior: CloseMainBehavior
+  enabledProviders: Record<string, boolean>
   floatingWidgetEnabled: boolean
   floatingAlwaysOnTop: boolean
   floatingCollapsed: boolean
@@ -123,12 +126,17 @@ export interface AppSettings {
   toggleWidgetHotkey: string
   refreshHotkey: string
   agyPath: string
+  codexPath: string
   launchAtStartup: boolean
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   closeMainBehavior: 'tray',
+  enabledProviders: {
+    antigravity: false,
+    codex: false
+  },
   floatingWidgetEnabled: false,
   floatingAlwaysOnTop: true,
   floatingCollapsed: false,
@@ -143,16 +151,32 @@ export const DEFAULT_SETTINGS: AppSettings = {
   toggleWidgetHotkey: 'CommandOrControl+Alt+F',
   refreshHotkey: 'CommandOrControl+Alt+R',
   agyPath: '',
+  codexPath: '',
   launchAtStartup: false
 }
 
 export const ALLOWED_REFRESH_INTERVALS = [2, 3, 5, 10, 15, 30] as const
+
+export interface DetectAgyResult {
+  found: boolean
+  path: string | null
+  error?: string | null
+}
+
+export interface ToggleProviderResult {
+  ok: boolean
+  enabled: boolean
+  error: string | null
+  resolvedPath: string | null
+  settings: AppSettings
+}
 
 export interface AgyDeskApi {
   getQuotaState: () => Promise<QuotaState>
   refreshQuota: () => Promise<QuotaState>
   getSettings: () => Promise<AppSettings>
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
+  setProviderEnabled: (providerId: string, enabled: boolean) => Promise<ToggleProviderResult>
   setWidgetContentHeight: (height: number) => Promise<void>
   showMainWindow: (section?: MainSection) => Promise<void>
   minimizeMainWindow: () => Promise<void>
@@ -160,7 +184,8 @@ export interface AgyDeskApi {
   closeMainWindow: () => Promise<void>
   isMainWindowMaximized: () => Promise<boolean>
   quitApp: () => Promise<void>
-  detectAgyPath: () => Promise<{ found: boolean; path: string | null }>
+  detectAgyPath: (customPath?: string) => Promise<DetectAgyResult>
+  detectCodexPath: (customPath?: string) => Promise<DetectAgyResult>
   getAppInfo: () => Promise<{ version: string; platform: string }>
   getResolvedTheme: () => Promise<ResolvedTheme>
   onQuotaStateChanged: (callback: (state: QuotaState) => void) => () => void

@@ -1,6 +1,15 @@
+import os from 'os'
+import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type AppSettings } from '../../../shared/types'
-import { AgyUsageService } from '../agyUsageService'
+import {
+  AGY_PROBE_ENV,
+  AGY_USAGE_ARGS,
+  AgyUsageService,
+  detectAgyExecutable
+} from '../agyUsageService'
+import { detectCodexExecutable } from '../codexUsageProbe'
+import { parseCodexRateLimitsResult } from '../../../shared/codexParser'
 
 const SAMPLE_OUTPUT = JSON.stringify({
   status: 'SUCCESS',
@@ -32,7 +41,12 @@ describe('AgyUsageService scheduler', () => {
 
   it('does not reset auto-refresh timer when unrelated settings change (e.g. windowPosition / theme)', async () => {
     const exec = vi.fn(async () => SAMPLE_OUTPUT)
-    const initial: AppSettings = { ...DEFAULT_SETTINGS, refreshMode: 'auto', refreshIntervalMinutes: 5 }
+    const initial: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      enabledProviders: { antigravity: true },
+      refreshMode: 'auto',
+      refreshIntervalMinutes: 5
+    }
     const service = new AgyUsageService(initial, exec)
 
     service.start()
@@ -61,7 +75,12 @@ describe('AgyUsageService scheduler', () => {
 
   it('resumes auto-refresh properly after switching auto -> manual -> auto', async () => {
     const exec = vi.fn(async () => SAMPLE_OUTPUT)
-    const autoSettings: AppSettings = { ...DEFAULT_SETTINGS, refreshMode: 'auto', refreshIntervalMinutes: 5 }
+    const autoSettings: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      enabledProviders: { antigravity: true },
+      refreshMode: 'auto',
+      refreshIntervalMinutes: 5
+    }
     const manualSettings: AppSettings = { ...autoSettings, refreshMode: 'manual' }
     const service = new AgyUsageService(autoSettings, exec)
 
@@ -95,6 +114,122 @@ describe('AgyUsageService scheduler', () => {
     // And subsequent 5-minute cycle continues firing automatically
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
     expect(exec).toHaveBeenCalledTimes(4)
+
+    service.stop()
+  })
+
+  it('makes zero CLI calls when Antigravity provider is disabled, and fetches immediately when re-enabled', async () => {
+    const exec = vi.fn(async () => SAMPLE_OUTPUT)
+    const disabledSettings: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      enabledProviders: { antigravity: false },
+      refreshMode: 'auto',
+      refreshIntervalMinutes: 5
+    }
+    const service = new AgyUsageService(disabledSettings, exec)
+
+    service.start()
+    await Promise.resolve()
+    await service.refresh({ bypassCooldown: true })
+    await vi.advanceTimersByTimeAsync(15 * 60 * 1000)
+    expect(exec).toHaveBeenCalledTimes(0)
+    expect(service.getState().snapshot).toBeNull()
+
+    // Re-enable -> immediate fetch
+    service.applySettings({
+      ...disabledSettings,
+      enabledProviders: { antigravity: true }
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(exec).toHaveBeenCalledTimes(1)
+    expect(service.getState().snapshot).not.toBeNull()
+
+    // Disable again -> clears snapshot and stops future timers
+    service.applySettings(disabledSettings)
+    expect(service.getState().snapshot).toBeNull()
+    await vi.advanceTimersByTimeAsync(15 * 60 * 1000)
+    expect(exec).toHaveBeenCalledTimes(1)
+
+    service.stop()
+  })
+
+  it('fetches once on startup when provider is enabled even in manual refresh mode', async () => {
+    const exec = vi.fn(async () => SAMPLE_OUTPUT)
+    const manualEnabled: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      enabledProviders: { antigravity: true },
+      refreshMode: 'manual'
+    }
+    const service = new AgyUsageService(manualEnabled, exec)
+
+    service.start()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(exec).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(20 * 60 * 1000)
+    expect(exec).toHaveBeenCalledTimes(1)
+
+    service.stop()
+  })
+
+  it('defaults Antigravity provider to disabled and validates custom executable paths', () => {
+    expect(DEFAULT_SETTINGS.enabledProviders.antigravity).toBe(false)
+
+    const missing = detectAgyExecutable(path.join(os.tmpdir(), 'definitely-not-a-real-agy.exe'))
+    expect(missing.found).toBe(false)
+    expect(missing.error).toContain('不存在')
+
+    const dirResult = detectAgyExecutable(os.tmpdir())
+    expect(dirResult.found).toBe(false)
+    expect(dirResult.error).toContain('文件夹')
+
+    expect(AGY_PROBE_ENV.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true')
+    expect(AGY_USAGE_ARGS).toEqual([
+      '-p',
+      '/usage',
+      '--output-format',
+      'json',
+      '--print-timeout',
+      '20s'
+    ])
+
+    expect(DEFAULT_SETTINGS.enabledProviders.codex).toBe(false)
+    const missingCodex = detectCodexExecutable(path.join(os.tmpdir(), 'not-a-real-codex.exe'))
+    expect(missingCodex.found).toBe(false)
+    expect(missingCodex.error).toContain('不存在')
+  })
+
+  it('aggregates Antigravity and Codex independently without cross-provider interference', async () => {
+    const agyExec = vi.fn(async () => SAMPLE_OUTPUT)
+    const codexExec = vi.fn(async () =>
+      parseCodexRateLimitsResult({
+        rateLimits: {
+          primary: { usedPercent: 3, windowDurationMins: 43200, resetsAt: 1798873213 },
+          planType: 'free'
+        }
+      })
+    )
+
+    const bothEnabled: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      enabledProviders: { antigravity: true, codex: true },
+      refreshMode: 'manual'
+    }
+    const service = new AgyUsageService(bothEnabled, agyExec, codexExec)
+    service.start()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(agyExec).toHaveBeenCalledTimes(1)
+    expect(codexExec).toHaveBeenCalledTimes(1)
+    expect(service.getState().snapshot?.providers.map((p) => p.id)).toEqual(['antigravity', 'codex'])
+
+    // Disabling Codex keeps Antigravity snapshot intact
+    service.applySettings({
+      ...bothEnabled,
+      enabledProviders: { antigravity: true, codex: false }
+    })
+    expect(service.getState().snapshot?.providers.map((p) => p.id)).toEqual(['antigravity'])
 
     service.stop()
   })
